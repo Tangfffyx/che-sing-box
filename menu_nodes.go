@@ -70,6 +70,11 @@ func nodeMenu() {
 // ---------- 端口 ----------
 
 func portTakenByNode(s *State, proto string, port int) bool {
+	return portNodeOwner(s, proto, port) != ""
+}
+
+// portNodeOwner 端口被已有节点占用时返回该节点 id（TCP、UDP 分开算）
+func portNodeOwner(s *State, proto string, port int) string {
 	p := protoByName(proto)
 	for _, n := range s.Nodes {
 		if n.Port != port {
@@ -78,12 +83,12 @@ func portTakenByNode(s *State, proto string, port int) bool {
 		for _, a := range protoByName(n.Proto).Layers {
 			for _, b := range p.Layers {
 				if a == b {
-					return true
+					return n.ID
 				}
 			}
 		}
 	}
-	return false
+	return ""
 }
 
 // systemPortOwner 端口被本机其他进程占用时返回进程名
@@ -98,6 +103,26 @@ func systemPortOwner(proto string, port int) string {
 
 func portFree(s *State, proto string, port int) bool {
 	return !portTakenByNode(s, proto, port) && systemPortOwner(proto, port) == ""
+}
+
+// portOwnerName 端口被占用时返回占用者（节点 id 或进程名），空闲时返回空
+func portOwnerName(s *State, proto string, port int) string {
+	if id := portNodeOwner(s, proto, port); id != "" {
+		return id
+	}
+	return systemPortOwner(proto, port)
+}
+
+// portNote 极速配置没拿到首选端口时，说明首选端口被谁占用
+func portNote(s *State, proto string, port int) string {
+	first := protoByName(proto).Ports[0]
+	if port == first {
+		return ""
+	}
+	if o := portOwnerName(s, proto, first); o != "" {
+		return fmt.Sprintf("（%d 已被 %s 占用）", first, o)
+	}
+	return ""
 }
 
 // autoPickPort 先按顺位挑常用端口，都占满了才用 10000～50000 的随机端口
@@ -133,8 +158,8 @@ func customPort(s *State, proto string) (int, bool) {
 			return 0, false
 		}
 		reason := ""
-		if portTakenByNode(s, proto, port) {
-			reason = fmt.Sprintf("端口 %d 已被其他节点占用", port)
+		if id := portNodeOwner(s, proto, port); id != "" {
+			reason = fmt.Sprintf("端口 %d 已被 %s 占用", port, id)
 		} else if o := systemPortOwner(proto, port); o != "" {
 			reason = fmt.Sprintf("端口 %d 正被系统进程 %s 占用", port, o)
 		}
@@ -170,6 +195,7 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 	p := protoByName(proto)
 	n := Node{Proto: proto, Salt: randHex(16), CreatedAt: nowText()}
 	var ok bool
+	note := ""
 	pickPort := func() bool {
 		if custom {
 			n.Port, ok = customPort(work, proto)
@@ -177,8 +203,10 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 		}
 		if n.Port, ok = autoPickPort(work, proto); !ok {
 			errf("未能自动找到空闲端口，请稍后重试或改用自定义参数手动指定端口。")
+			return false
 		}
-		return ok
+		note = portNote(work, proto, n.Port)
+		return true
 	}
 	switch proto {
 	case "anytls", "trojan", "tuic":
@@ -193,7 +221,7 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			if proto == "tuic" {
 				udp = "UDP "
 			}
-			say("极速配置 %s：端口 %s%d，SNI %s", p.Label, udp, n.Port, n.SNI)
+			say("极速配置 %s：端口 %s%d%s，SNI %s", p.Label, udp, n.Port, note, n.SNI)
 		}
 	case "hysteria2":
 		if !pickPort() {
@@ -210,7 +238,7 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			if n.HopStart > 0 {
 				hop = fmt.Sprintf("，端口跳跃 %d-%d", n.HopStart, n.HopEnd)
 			}
-			say("极速配置 Hysteria2：端口 UDP %d，SNI %s，混淆 gecko%s", n.Port, n.SNI, hop)
+			say("极速配置 Hysteria2：端口 UDP %d%s，SNI %s，混淆 gecko%s", n.Port, note, n.SNI, hop)
 			break
 		}
 		n.SNI = askSNI()
@@ -279,7 +307,7 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			if n.SNI == "" {
 				n.SNI = "www.microsoft.com"
 			}
-			say("极速配置 Reality：端口 %d，SNI %s", n.Port, n.SNI)
+			say("极速配置 Reality：端口 %d%s，SNI %s", n.Port, note, n.SNI)
 			break
 		}
 		if v := prompt("Private Key（回车自动生成）: "); v == "" {
@@ -327,7 +355,7 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 		}
 		n.SSKey = base64.StdEncoding.EncodeToString(randBytes(16))
 		if !custom {
-			say("极速配置 Shadowsocks 2022：端口 %d", n.Port)
+			say("极速配置 Shadowsocks 2022：端口 %d%s", n.Port, note)
 		}
 	case "mieru":
 		checkTime("mieru")
@@ -335,14 +363,14 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			return n, false
 		}
 		if !custom {
-			say("极速配置 mieru：端口 %d", n.Port)
+			say("极速配置 mieru：端口 %d%s", n.Port, note)
 		}
 	case "socks":
 		if !pickPort() {
 			return n, false
 		}
 		if !custom {
-			say("极速配置 SOCKS5（落地机）：端口 %d", n.Port)
+			say("极速配置 SOCKS5（落地机）：端口 %d%s", n.Port, note)
 		}
 	}
 	n.ID = nodeID(proto, n.Port)

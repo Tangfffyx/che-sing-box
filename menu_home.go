@@ -150,7 +150,7 @@ func installMenu() {
 func uninstallMenu() {
 	clearScreen()
 	title("卸载 sing-box", 46)
-	menuItem("1", cC, "仅卸载程序（保留配置与用户数据）")
+	menuItem("1", cC, "仅卸载程序（保留配置数据）")
 	menuItem("2", cR, "彻底卸载并清空全部数据")
 	menuBack("返回")
 	printf("\n")
@@ -161,12 +161,12 @@ func uninstallMenu() {
 			return
 		}
 		spin("正在停止服务并卸载程序...", func() error { uninstallAll(true); return nil })
-		okf("卸载完成，节点配置与用户数据已保留在 %s。", cheDir)
+		okf("卸载完成，配置数据已保留在 %s。", cheDir)
 		say("重新运行一键安装命令即可恢复使用。")
 		os.Exit(0)
 	case "2":
 		printf("\n")
-		warn("彻底卸载将永久删除所有节点配置、用户与流量记录、日志、端口跳跃规则及 che 本身。")
+		warn("彻底卸载将删除 sing-box、配置数据及脚本本身。")
 		if !confirmYes("输入 yes 确认彻底卸载（回车取消）: ") {
 			return
 		}

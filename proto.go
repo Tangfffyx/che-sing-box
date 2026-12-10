@@ -22,16 +22,17 @@ type Proto struct {
 }
 
 var (
-	tlsPorts  = []int{443, 8443, 2053, 2083, 2087, 2096}
-	httpPorts = []int{80, 8080, 8880, 2052, 2082, 2086, 2095}
+	tlsPorts   = []int{443, 8443, 2053, 2083, 2087, 2096}
+	mieruPorts = []int{8080, 8880, 2052, 2082, 2086, 2095}
+	ssPorts    = []int{8880, 8080, 2052, 2082, 2086, 2095}
 )
 
 var protos = []Proto{
 	{"anytls", "anytls", "AnyTLS", "推荐，轻量抗特征", []string{"tcp"}, tlsPorts, true},
 	{"hysteria2", "hy2", "Hysteria2", "推荐，UDP 加速 / 抗丢包", []string{"udp"}, tlsPorts, true},
 	{"vless-reality", "reality", "Reality", "免域名 TCP", []string{"tcp"}, tlsPorts, false},
-	{"mieru", "mieru", "mieru", "免证书，抗主动探测", []string{"tcp"}, httpPorts, false},
-	{"shadowsocks", "ss", "Shadowsocks", "SS2022，简单高速", []string{"tcp", "udp"}, httpPorts, false},
+	{"mieru", "mieru", "mieru", "免证书，抗主动探测", []string{"tcp"}, mieruPorts, false},
+	{"shadowsocks", "ss", "Shadowsocks", "SS2022，简单高速", []string{"tcp", "udp"}, ssPorts, false},
 	{"tuic", "tuic", "TUIC", "QUIC 低延迟 UDP", []string{"udp"}, tlsPorts, true},
 	{"trojan", "trojan", "Trojan", "经典 TLS，兼容性好", []string{"tcp"}, tlsPorts, true},
 	{"socks", "socks", "SOCKS", "仅推荐落地机安装，供中转对接", []string{"tcp"}, []int{1080, 8080, 8880, 2052, 2082, 2086, 2095}, false},

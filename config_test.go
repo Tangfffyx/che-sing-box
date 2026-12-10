@@ -22,8 +22,8 @@ func testState(t *testing.T) *State {
 		{ID: "hy2-8443", Proto: "hysteria2", Port: 8443, SNI: "www.bing.com", Salt: "b2", ObfsType: "salamander", ObfsPass: "obfs1234"},
 		{ID: "hy2-2053", Proto: "hysteria2", Port: 2053, SNI: "www.bing.com", Salt: "b3"},
 		{ID: "reality-8443", Proto: "vless-reality", Port: 8443, SNI: "www.microsoft.com", Salt: "c", RealityPrivate: priv, RealityPublic: pub, ShortID: "abcd1234"},
-		{ID: "mieru-80", Proto: "mieru", Port: 80, Salt: "d"},
-		{ID: "ss-8080", Proto: "shadowsocks", Port: 8080, Salt: "e", SSKey: "MDEyMzQ1Njc4OWFiY2RlZg=="},
+		{ID: "mieru-8080", Proto: "mieru", Port: 8080, Salt: "d"},
+		{ID: "ss-8880", Proto: "shadowsocks", Port: 8880, Salt: "e", SSKey: "MDEyMzQ1Njc4OWFiY2RlZg=="},
 		{ID: "tuic-2083", Proto: "tuic", Port: 2083, SNI: "www.bing.com", Salt: "f"},
 		{ID: "trojan-2053", Proto: "trojan", Port: 2053, SNI: "www.bing.com", Salt: "g"},
 		{ID: "socks-1080", Proto: "socks", Port: 1080, Salt: "h"},
@@ -150,7 +150,7 @@ func TestPortTaken(t *testing.T) {
 	if !portTakenByNode(s, "trojan", 443) { // anytls-443 占了 TCP 443
 		t.Error("TCP 443 应已被占用")
 	}
-	if portTakenByNode(s, "tuic", 8080) == false { // ss-8080 同时占 TCP 和 UDP
+	if portTakenByNode(s, "tuic", 8880) == false { // ss-8880 同时占 TCP 和 UDP
 		t.Error("UDP 8080 应已被 SS 占用")
 	}
 	if portTakenByNode(s, "tuic", 2096) {
@@ -209,5 +209,35 @@ func TestTrimLog(t *testing.T) {
 	b, _ := os.ReadFile(p)
 	if !strings.HasPrefix(string(b), "aaa") {
 		t.Fatal("裁剪后应从整行开始")
+	}
+}
+
+func TestDefaultPorts(t *testing.T) {
+	cheDir = t.TempDir()
+	s := newState()
+	want := map[string]int{"anytls": 443, "hysteria2": 443, "vless-reality": 443, "tuic": 443, "trojan": 443, "mieru": 8080, "shadowsocks": 8880, "socks": 1080}
+	for _, p := range protos {
+		if p.Ports[0] != want[p.Name] {
+			t.Errorf("%s 首选端口 %d，应为 %d", p.Name, p.Ports[0], want[p.Name])
+		}
+		for _, port := range p.Ports {
+			if port == 80 {
+				t.Errorf("%s 不应使用 80 端口", p.Name)
+			}
+		}
+	}
+	// 同为 TCP：anytls 占了 443，reality 顺延到 8443 并说明原因；UDP 的 hy2 不受影响
+	s.Nodes = []Node{{ID: "anytls-443", Proto: "anytls", Port: 443}}
+	if port, _ := autoPickPort(s, "hysteria2"); port != 443 || portNote(s, "hysteria2", port) != "" {
+		t.Errorf("hy2 应拿到 UDP 443")
+	}
+	port, _ := autoPickPort(s, "vless-reality")
+	if port != 8443 || portNote(s, "vless-reality", port) != "（443 已被 anytls-443 占用）" {
+		t.Errorf("reality 端口 %d，原因 %q", port, portNote(s, "vless-reality", port))
+	}
+	// mieru 和 SS 一起装互不抢
+	s.Nodes = append(s.Nodes, Node{ID: "mieru-8080", Proto: "mieru", Port: 8080})
+	if port, _ := autoPickPort(s, "shadowsocks"); port != 8880 || portNote(s, "shadowsocks", port) != "" {
+		t.Errorf("SS 应拿到 8880")
 	}
 }
