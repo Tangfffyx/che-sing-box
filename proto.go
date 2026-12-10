@@ -1,0 +1,261 @@
+package main
+
+// 8 个协议的定义：入站怎么生成、3 种导出格式怎么生成。每个协议只在这里写一处。
+// 参数和导出格式与旧脚本 sb.sh v8.0.5 逐字对齐（产品红线见需求书第四、五节）。
+
+import (
+	"encoding/base64"
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+type Proto struct {
+	Name   string   // 协议名
+	Prefix string   // 节点 id 前缀
+	Label  string   // 提示语里的叫法
+	Desc   string   // 安装列表里的说明
+	Layers []string // 占用的传输层
+	Ports  []int    // 默认端口顺位
+	TLS    bool     // 是否用自签证书
+}
+
+var (
+	tlsPorts  = []int{443, 8443, 2053, 2083, 2087, 2096}
+	httpPorts = []int{80, 8080, 8880, 2052, 2082, 2086, 2095}
+)
+
+var protos = []Proto{
+	{"anytls", "anytls", "AnyTLS", "推荐，轻量抗特征", []string{"tcp"}, tlsPorts, true},
+	{"hysteria2", "hy2", "Hysteria2", "推荐，UDP 加速 / 抗丢包", []string{"udp"}, tlsPorts, true},
+	{"vless-reality", "reality", "Reality", "免域名 TCP", []string{"tcp"}, tlsPorts, false},
+	{"mieru", "mieru", "mieru", "免证书，抗主动探测", []string{"tcp"}, httpPorts, false},
+	{"shadowsocks", "ss", "Shadowsocks", "SS2022，简单高速", []string{"tcp", "udp"}, httpPorts, false},
+	{"tuic", "tuic", "TUIC", "QUIC 低延迟 UDP", []string{"udp"}, tlsPorts, true},
+	{"trojan", "trojan", "Trojan", "经典 TLS，兼容性好", []string{"tcp"}, tlsPorts, true},
+	{"socks", "socks", "SOCKS", "仅推荐落地机安装，供中转对接", []string{"tcp"}, []int{1080, 8080, 8880, 2052, 2082, 2086, 2095}, false},
+}
+
+const ssMethod = "2022-blake3-aes-128-gcm"
+
+func protoByName(name string) *Proto {
+	for i := range protos {
+		if protos[i].Name == name {
+			return &protos[i]
+		}
+	}
+	return nil
+}
+
+func protoIndex(name string) int {
+	for i := range protos {
+		if protos[i].Name == name {
+			return i
+		}
+	}
+	return 99
+}
+
+func nodeID(proto string, port int) string {
+	return protoByName(proto).Prefix + "-" + strconv.Itoa(port)
+}
+
+func certPath(id string) (string, string) {
+	return filepath.Join(pathCerts(), id+".crt"), filepath.Join(pathCerts(), id+".key")
+}
+
+// ---------- 入站 ----------
+
+// buildInbound 生成一个节点的 sing-box 入站，users 为可以使用这个节点的用户
+func buildInbound(n *Node, users []*User) map[string]any {
+	in := map[string]any{
+		"tag":         n.ID,
+		"listen":      "::",
+		"listen_port": n.Port,
+	}
+	var list []map[string]any
+	for _, u := range users {
+		c := credFor(u, n)
+		switch n.Proto {
+		case "vless-reality":
+			list = append(list, map[string]any{"name": c.Name, "uuid": c.UUID, "flow": "xtls-rprx-vision"})
+		case "tuic":
+			list = append(list, map[string]any{"name": c.Name, "uuid": c.UUID, "password": c.Password})
+		case "socks":
+			list = append(list, map[string]any{"username": c.Name, "password": c.Password})
+		default:
+			list = append(list, map[string]any{"name": c.Name, "password": c.Password})
+		}
+	}
+	if list == nil {
+		list = []map[string]any{}
+	}
+	in["users"] = list
+	crt, key := certPath(n.ID)
+	selfTLS := func(alpn bool) map[string]any {
+		t := map[string]any{"enabled": true, "server_name": n.SNI, "certificate_path": crt, "key_path": key}
+		if alpn {
+			t["alpn"] = []string{"h3"}
+		}
+		return t
+	}
+	switch n.Proto {
+	case "anytls":
+		in["type"] = "anytls"
+		in["tls"] = selfTLS(false)
+	case "trojan":
+		in["type"] = "trojan"
+		in["tls"] = selfTLS(false)
+	case "hysteria2":
+		// 不写带宽、强制 BBR：不写 up/down 时 ignore_client_bandwidth 才生效
+		in["type"] = "hysteria2"
+		in["ignore_client_bandwidth"] = true
+		in["tls"] = selfTLS(true)
+		if n.ObfsType != "" {
+			in["obfs"] = map[string]any{"type": n.ObfsType, "password": n.ObfsPass}
+		}
+	case "tuic":
+		in["type"] = "tuic"
+		in["tls"] = selfTLS(true)
+		in["congestion_control"] = "bbr"
+	case "vless-reality":
+		// 不填 max_time_difference（留空即关闭时间差检查），使用 vision 流控
+		in["type"] = "vless"
+		sid := []string{}
+		if n.ShortID != "" {
+			sid = []string{n.ShortID}
+		}
+		in["tls"] = map[string]any{
+			"enabled":     true,
+			"server_name": n.SNI,
+			"reality": map[string]any{
+				"enabled":     true,
+				"handshake":   map[string]any{"server": n.SNI, "server_port": 443},
+				"private_key": n.RealityPrivate,
+				"short_id":    sid,
+			},
+		}
+	case "shadowsocks":
+		in["type"] = "shadowsocks"
+		in["method"] = ssMethod
+		in["password"] = n.SSKey
+	case "mieru":
+		in["type"] = "mieru"
+		in["transport"] = "TCP"
+	case "socks":
+		in["type"] = "socks"
+	}
+	return in
+}
+
+// ---------- 导出 ----------
+
+type Export struct {
+	Name    string
+	Link    string // 通用链接（v2rayN / 小火箭等）；SOCKS 为对接串
+	Clash   string // Clash（Mihomo）
+	QX      string // Quantumult X
+	IsSocks bool
+}
+
+// uriEncode 与旧脚本 jq @uri 一致：只保留 A-Z a-z 0-9 - _ . ~
+func uriEncode(s string) string {
+	var sb strings.Builder
+	for _, c := range []byte(s) {
+		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c == '~' {
+			sb.WriteByte(c)
+		} else {
+			fmt.Fprintf(&sb, "%%%02X", c)
+		}
+	}
+	return sb.String()
+}
+
+// hostForURI 给 IPv6 加方括号
+func hostForURI(ip string) string {
+	if strings.Contains(ip, ":") && !strings.HasPrefix(ip, "[") {
+		return "[" + ip + "]"
+	}
+	return ip
+}
+
+func buildExport(n *Node, c Cred, ip string) Export {
+	host := hostForURI(ip)
+	name := c.Name
+	p := n.Port
+	e := Export{Name: name}
+	switch n.Proto {
+	case "vless-reality":
+		const flow = "xtls-rprx-vision"
+		e.Link = fmt.Sprintf("vless://%s@%s:%d?encryption=none&flow=%s&security=reality&sni=%s&fp=chrome&pbk=%s&sid=%s&type=tcp#%s",
+			c.UUID, host, p, uriEncode(flow), uriEncode(n.SNI), uriEncode(n.RealityPublic), uriEncode(n.ShortID), uriEncode(name))
+		e.Clash = fmt.Sprintf(`- {name: "%s", type: vless, server: "%s", port: %d, uuid: "%s", network: tcp, udp: true, tls: true, flow: %s, servername: "%s", reality-opts: {public-key: "%s", short-id: "%s"}, client-fingerprint: chrome}`,
+			name, ip, p, c.UUID, flow, n.SNI, n.RealityPublic, n.ShortID)
+		e.QX = fmt.Sprintf("vless=%s:%d, method=none, password=%s, obfs=over-tls, obfs-host=%s, reality-base64-pubkey=%s, reality-hex-shortid=%s, vless-flow=%s, udp-relay=true, tag=%s",
+			host, p, c.UUID, n.SNI, n.RealityPublic, n.ShortID, flow, name)
+	case "anytls":
+		// 密码不做 URL 编码：AnyTLS 客户端不会解码 userinfo；密码只含字母数字
+		e.Link = fmt.Sprintf("anytls://%s@%s:%d?sni=%s&fp=chrome&insecure=1#%s", c.Password, host, p, uriEncode(n.SNI), uriEncode(name))
+		e.Clash = fmt.Sprintf(`- {name: "%s", type: anytls, server: "%s", port: %d, password: "%s", client-fingerprint: chrome, udp: true, sni: "%s", skip-cert-verify: true}`,
+			name, ip, p, c.Password, n.SNI)
+		e.QX = fmt.Sprintf("anytls=%s:%d, password=%s, over-tls=true, tls-host=%s, tls-verification=false, udp-relay=true, tag=%s", host, p, c.Password, n.SNI, name)
+	case "shadowsocks":
+		pw := n.SSKey + ":" + c.Password
+		e.Link = fmt.Sprintf("ss://%s@%s:%d#%s", base64.StdEncoding.EncodeToString([]byte(ssMethod+":"+pw)), host, p, uriEncode(name))
+		e.Clash = fmt.Sprintf(`- {name: "%s", type: ss, server: "%s", port: %d, cipher: %s, password: "%s", udp: true}`, name, ip, p, ssMethod, pw)
+		e.QX = fmt.Sprintf("shadowsocks=%s:%d, method=%s, password=%s, udp-relay=true, tag=%s", host, p, ssMethod, pw, name)
+	case "trojan":
+		e.Link = fmt.Sprintf("trojan://%s@%s:%d?security=tls&sni=%s&allowInsecure=1#%s", uriEncode(c.Password), host, p, uriEncode(n.SNI), uriEncode(name))
+		e.Clash = fmt.Sprintf(`- {name: "%s", type: trojan, server: "%s", port: %d, password: "%s", client-fingerprint: chrome, udp: true, sni: "%s", skip-cert-verify: true}`,
+			name, ip, p, c.Password, n.SNI)
+		e.QX = fmt.Sprintf("trojan=%s:%d, password=%s, over-tls=true, tls-host=%s, tls-verification=false, fast-open=false, udp-relay=true, tag=%s", host, p, c.Password, n.SNI, name)
+	case "hysteria2":
+		hop := ""
+		if n.HopStart > 0 {
+			hop = fmt.Sprintf("%d-%d", n.HopStart, n.HopEnd)
+		}
+		q := "sni=" + uriEncode(n.SNI) + "&insecure=1"
+		if n.ObfsType != "" {
+			q += "&obfs=" + uriEncode(n.ObfsType) + "&obfs-password=" + uriEncode(n.ObfsPass)
+		}
+		if hop != "" {
+			q += "&mport=" + uriEncode(hop)
+		}
+		// 按 Hysteria2 官方 URI 规范：主端口保持监听端口，跳跃范围放 mport
+		e.Link = fmt.Sprintf("hysteria2://%s@%s:%d/?%s#%s", uriEncode(c.Password), host, p, q, uriEncode(name))
+		e.Clash = fmt.Sprintf(`- {name: "%s", type: hysteria2, server: "%s", port: %d, password: "%s", sni: "%s", skip-cert-verify: true`, name, ip, p, c.Password, n.SNI)
+		if n.ObfsType != "" {
+			e.Clash += fmt.Sprintf(`, obfs: %s, obfs-password: "%s"`, n.ObfsType, n.ObfsPass)
+		}
+		if hop != "" {
+			e.Clash += fmt.Sprintf(`, ports: "%s", hop-interval: 30`, hop)
+		}
+		e.Clash += "}"
+		e.QX = fmt.Sprintf("hysteria2=%s:%d, password=%s, tls-host=%s, tls-verification=false, udp-relay=true", host, p, c.Password, n.SNI)
+		if hop != "" {
+			e.QX += fmt.Sprintf(", port-hopping=%s, port-hopping-interval=30", hop)
+		}
+		switch n.ObfsType {
+		case "gecko":
+			e.QX += ", gecko-password=" + n.ObfsPass
+		case "salamander":
+			e.QX += ", salamander-password=" + n.ObfsPass
+		}
+		e.QX += ", tag=" + name
+	case "tuic":
+		// Quantumult X 不支持 TUIC，只给通用和 Clash
+		e.Link = fmt.Sprintf("tuic://%s:%s@%s:%d?sni=%s&alpn=%s&allow_insecure=1&congestion_control=bbr&udp_relay_mode=native#%s",
+			c.UUID, uriEncode(c.Password), host, p, uriEncode(n.SNI), uriEncode("h3"), uriEncode(name))
+		e.Clash = fmt.Sprintf(`- {name: "%s", type: tuic, server: "%s", port: %d, uuid: "%s", password: "%s", alpn: [h3], disable-sni: false, reduce-rtt: false, udp-relay-mode: native, congestion-controller: bbr, skip-cert-verify: true, sni: "%s"}`,
+			name, ip, p, c.UUID, c.Password, n.SNI)
+	case "mieru":
+		e.Link = fmt.Sprintf("mierus://%s:%s@%s?profile=%s&port=%d&protocol=TCP", uriEncode(name), uriEncode(c.Password), host, uriEncode(name), p)
+		e.Clash = fmt.Sprintf(`- {name: "%s", type: mieru, server: "%s", port: %d, transport: TCP, udp: true, username: "%s", password: "%s"}`, name, ip, p, name, c.Password)
+		e.QX = fmt.Sprintf("mieru=%s:%d, username=%s, password=%s, fast-open=false, udp-relay=true, udp-over-tcp=true, tag=%s", host, p, name, c.Password, name)
+	case "socks":
+		e.IsSocks = true
+		e.Link = fmt.Sprintf("socks5://%s:%s@%s:%d", uriEncode(name), uriEncode(c.Password), host, p)
+	}
+	return e
+}

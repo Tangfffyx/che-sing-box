@@ -1,0 +1,87 @@
+package main
+
+// 真机测试：在有 systemd 的 Linux 上以 root 运行，真的安装 sing-box、装节点、检查端口、彻底卸载。
+// 只在 GitHub Actions 里跑（设置 CHE_TEST_SYSTEM=1），会改动系统，不要在自己电脑上运行。
+
+import (
+	"net"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSystemInstall(t *testing.T) {
+	if os.Getenv("CHE_TEST_SYSTEM") == "" {
+		t.Skip("仅在 CI 真机测试里运行")
+	}
+	cheDir = "/etc/che"
+	defer func() { out = os.Stdout }()
+
+	// 安装 sing-box，再用极速配置装 8 个协议
+	buf := feed("\n")
+	if !installSingBox() {
+		t.Fatalf("安装失败：\n%s", buf.String())
+	}
+	t.Log(ansiRegex.ReplaceAllString(buf.String(), ""))
+	buf = feed("1+2+3+4+5+6+7+8\n\n")
+	installNodesMenu()
+	t.Log(ansiRegex.ReplaceAllString(buf.String(), ""))
+	if !svcActive(svcSB) || !svcActive(svcChe) {
+		t.Fatal("服务没有运行")
+	}
+	s, _ := loadState()
+	if len(s.Nodes) != 8 {
+		t.Fatalf("应有 8 个节点，实际 %d", len(s.Nodes))
+	}
+	time.Sleep(time.Second)
+	for _, n := range s.Nodes {
+		if protoByName(n.Proto).Layers[0] != "tcp" {
+			continue
+		}
+		c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", itoa(n.Port)), 2*time.Second)
+		if err != nil {
+			t.Errorf("%s 端口没有在监听：%v", n.ID, err)
+			continue
+		}
+		c.Close()
+	}
+	var hy2 *Node
+	for i := range s.Nodes {
+		if s.Nodes[i].Proto == "hysteria2" {
+			hy2 = &s.Nodes[i]
+		}
+	}
+	if hy2 == nil || hy2.HopStart == 0 {
+		t.Error("极速配置的 Hysteria2 应开启端口跳跃")
+	}
+	if got := cheRules(t); got[nftablesV4()] != 1 {
+		t.Errorf("端口跳跃规则数不对：%v", got)
+	}
+
+	// 已是最新版：再次进入安装不重装
+	feed("\n")
+	if !installSingBox() {
+		t.Fatal("重复安装应直接提示已是最新")
+	}
+
+	// 热重载：卸载一个节点，sing-box 进程不变
+	pid := sbPID()
+	feed("8\n\n")
+	removeNodesMenu()
+	if sbPID() != pid || !svcActive(svcSB) {
+		t.Error("卸载节点应走热重载，进程不应重启")
+	}
+
+	// 彻底卸载
+	uninstallAll(false)
+	if fileExists("/etc/che") || svcInstalled(svcSB) || svcInstalled(svcChe) {
+		t.Fatal("彻底卸载后仍有残留")
+	}
+	if got := cheRules(t); len(got) != 0 {
+		t.Fatalf("彻底卸载后仍有防火墙规则：%v", got)
+	}
+	if strings.Contains(buf.String(), "panic") {
+		t.Fatal("出现 panic")
+	}
+}

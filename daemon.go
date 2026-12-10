@@ -1,0 +1,73 @@
+package main
+
+// che 后台服务（che daemon）：
+//   - 启动时（含开机）按清单补回 Hysteria2 端口跳跃规则
+//   - 每 3 分钟裁剪超过 10 MB 的日志
+//   - 每天查一次 sing-box 有没有新版本（首页显示 ↑ 提示）
+// 第 2 段起在这里加入流量结算和到期 / 超流量 / 重置日规则。
+
+import (
+	"log"
+	"os"
+	"strings"
+	"time"
+)
+
+const (
+	logMaxBytes  = 10 << 20
+	logKeepBytes = 2 << 20
+)
+
+func runDaemon() {
+	log.SetFlags(log.LstdFlags)
+	if s, err := loadState(); err == nil {
+		if err := hopSync(s); err != nil {
+			log.Printf("恢复端口跳跃规则失败：%v", err)
+		}
+	}
+	daemonTick()
+	t := time.NewTicker(3 * time.Minute)
+	defer t.Stop()
+	for range t.C {
+		daemonTick()
+	}
+}
+
+func daemonTick() {
+	trimLog(pathSBLog())
+	s, err := loadState()
+	if err != nil {
+		return
+	}
+	if time.Since(time.Unix(s.Server.CheckedAt, 0)) >= 24*time.Hour {
+		if tag, err := latestTag(); err == nil {
+			updateState(func(s *State) error {
+				s.Server.LatestSingBox = strings.TrimPrefix(tag, "v")
+				s.Server.CheckedAt = time.Now().Unix()
+				return nil
+			})
+		}
+	}
+}
+
+// trimLog 日志超过 10 MB 时只保留最后 2 MB（原地改写，sing-box 追加写入不受影响）
+func trimLog(path string) {
+	st, err := os.Stat(path)
+	if err != nil || st.Size() <= logMaxBytes {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	tail := make([]byte, logKeepBytes)
+	n, _ := f.ReadAt(tail, st.Size()-logKeepBytes)
+	tail = tail[:n]
+	if i := strings.IndexByte(string(tail), '\n'); i >= 0 {
+		tail = tail[i+1:]
+	}
+	if f.Truncate(0) == nil {
+		f.WriteAt(tail, 0)
+	}
+}

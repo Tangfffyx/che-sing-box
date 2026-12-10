@@ -1,0 +1,48 @@
+name: 测试
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: 下载带 mieru 的 sing-box（供 sing-box check 使用）
+        run: |
+          mkdir -p "$RUNNER_TEMP/sb"
+          gh release download -R Tangfffyx/sing-box -p 'sing-box-linux-amd64.tar.gz' -p 'sha256sum.txt' -D "$RUNNER_TEMP/sb"
+          cd "$RUNNER_TEMP/sb"
+          grep ' sing-box-linux-amd64.tar.gz$' sha256sum.txt | sha256sum -c
+          tar -xzf sing-box-linux-amd64.tar.gz
+          ./sing-box version
+          echo "CHE_TEST_SINGBOX=$RUNNER_TEMP/sb/sing-box" >> "$GITHUB_ENV"
+
+      - name: 格式与静态检查
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go vet ./...
+          sh -n install.sh
+
+      - name: 自动测试
+        run: CHE_TEST_NET=1 go test -count=1 ./...
+
+      - name: 真机测试（root + systemd：安装 sing-box、装节点、端口跳跃、热重载、彻底卸载）
+        run: |
+          go build -o che .
+          sudo install -m 755 che /usr/local/bin/che
+          go test -c -o che.test .
+          sudo -E CHE_TEST_SYSTEM=1 CHE_TEST_NFT=1 ./che.test -test.run 'TestSystemInstall|TestFirewallHop' -test.v -test.count=1
