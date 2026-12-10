@@ -113,14 +113,14 @@ func portOwnerName(s *State, proto string, port int) string {
 	return systemPortOwner(proto, port)
 }
 
-// portNote 极速配置没拿到首选端口时，说明首选端口被谁占用
+// portNote 推荐端口不是首选端口时，说明首选端口被谁占用
 func portNote(s *State, proto string, port int) string {
 	first := protoByName(proto).Ports[0]
 	if port == first {
 		return ""
 	}
 	if o := portOwnerName(s, proto, first); o != "" {
-		return fmt.Sprintf("（%d 已被 %s 占用）", first, o)
+		return fmt.Sprintf("%d 已被 %s 占用", first, o)
 	}
 	return ""
 }
@@ -149,7 +149,9 @@ func customPort(s *State, proto string) (int, bool) {
 		def = p.Ports[0]
 	}
 	msg := fmt.Sprintf("%s 端口（回车默认 %d）: ", p.Label, def)
-	if len(p.Layers) == 1 && p.Layers[0] == "udp" {
+	if note := portNote(s, proto, def); ok && note != "" {
+		msg = fmt.Sprintf("%s 端口（回车默认 %d，%s）: ", p.Label, def, note)
+	} else if len(p.Layers) == 1 && p.Layers[0] == "udp" {
 		msg = fmt.Sprintf("%s 端口（回车默认 %d，可与 TCP 协议共用同一端口）: ", p.Label, def)
 	}
 	for {
@@ -195,7 +197,6 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 	p := protoByName(proto)
 	n := Node{Proto: proto, Salt: randHex(16), CreatedAt: nowText()}
 	var ok bool
-	note := ""
 	pickPort := func() bool {
 		if custom {
 			n.Port, ok = customPort(work, proto)
@@ -205,7 +206,6 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			errf("未能自动找到空闲端口，请稍后重试或改用自定义参数手动指定端口。")
 			return false
 		}
-		note = portNote(work, proto, n.Port)
 		return true
 	}
 	switch proto {
@@ -221,7 +221,7 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			if proto == "tuic" {
 				udp = "UDP "
 			}
-			say("极速配置 %s：端口 %s%d%s，SNI %s", p.Label, udp, n.Port, note, n.SNI)
+			say("极速配置 %s：端口 %s%d，SNI %s", p.Label, udp, n.Port, n.SNI)
 		}
 	case "hysteria2":
 		if !pickPort() {
@@ -238,7 +238,7 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			if n.HopStart > 0 {
 				hop = fmt.Sprintf("，端口跳跃 %d-%d", n.HopStart, n.HopEnd)
 			}
-			say("极速配置 Hysteria2：端口 UDP %d%s，SNI %s，混淆 gecko%s", n.Port, note, n.SNI, hop)
+			say("极速配置 Hysteria2：端口 UDP %d，SNI %s，混淆 gecko%s", n.Port, n.SNI, hop)
 			break
 		}
 		n.SNI = askSNI()
@@ -307,7 +307,7 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			if n.SNI == "" {
 				n.SNI = "www.microsoft.com"
 			}
-			say("极速配置 Reality：端口 %d%s，SNI %s", n.Port, note, n.SNI)
+			say("极速配置 Reality：端口 %d，SNI %s", n.Port, n.SNI)
 			break
 		}
 		if v := prompt("Private Key（回车自动生成）: "); v == "" {
@@ -355,7 +355,7 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 		}
 		n.SSKey = base64.StdEncoding.EncodeToString(randBytes(16))
 		if !custom {
-			say("极速配置 Shadowsocks 2022：端口 %d%s", n.Port, note)
+			say("极速配置 Shadowsocks 2022：端口 %d", n.Port)
 		}
 	case "mieru":
 		checkTime("mieru")
@@ -363,14 +363,14 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			return n, false
 		}
 		if !custom {
-			say("极速配置 mieru：端口 %d%s", n.Port, note)
+			say("极速配置 mieru：端口 %d", n.Port)
 		}
 	case "socks":
 		if !pickPort() {
 			return n, false
 		}
 		if !custom {
-			say("极速配置 SOCKS5（落地机）：端口 %d%s", n.Port, note)
+			say("极速配置 SOCKS5（落地机）：端口 %d", n.Port)
 		}
 	}
 	n.ID = nodeID(proto, n.Port)

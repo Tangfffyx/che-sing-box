@@ -232,12 +232,30 @@ func TestDefaultPorts(t *testing.T) {
 		t.Errorf("hy2 应拿到 UDP 443")
 	}
 	port, _ := autoPickPort(s, "vless-reality")
-	if port != 8443 || portNote(s, "vless-reality", port) != "（443 已被 anytls-443 占用）" {
+	if port != 8443 || portNote(s, "vless-reality", port) != "443 已被 anytls-443 占用" {
 		t.Errorf("reality 端口 %d，原因 %q", port, portNote(s, "vless-reality", port))
 	}
 	// mieru 和 SS 一起装互不抢
 	s.Nodes = append(s.Nodes, Node{ID: "mieru-8080", Proto: "mieru", Port: 8080})
 	if port, _ := autoPickPort(s, "shadowsocks"); port != 8880 || portNote(s, "shadowsocks", port) != "" {
 		t.Errorf("SS 应拿到 8880")
+	}
+}
+
+func TestCustomPortPrompt(t *testing.T) {
+	cheDir = t.TempDir()
+	defer func() { out = os.Stdout }()
+	s := newState()
+	s.Nodes = []Node{{ID: "anytls-443", Proto: "anytls", Port: 443}}
+	buf := feed("\n\n")
+	if port, ok := customPort(s, "vless-reality"); !ok || port != 8443 {
+		t.Fatalf("回车应使用 8443，实际 %d", port)
+	}
+	customPort(s, "hysteria2")
+	text := ansiRegex.ReplaceAllString(buf.String(), "")
+	for _, want := range []string{"Reality 端口（回车默认 8443，443 已被 anytls-443 占用）", "Hysteria2 端口（回车默认 443，可与 TCP 协议共用同一端口）"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("缺少提示：%s\n%s", want, text)
+		}
 	}
 }
