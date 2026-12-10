@@ -29,9 +29,10 @@ func nodeUsers(s *State, id string) []*User {
 }
 
 func buildConfig(s *State) map[string]any {
-	dnsServer, strategy := "1.1.1.1", "prefer_ipv4"
+	// DNS 用机器自己的（有些机器靠商家的 DNS 解锁流媒体、AI），只按本机网络选择优先 IPv4 还是 IPv6
+	strategy := "prefer_ipv4"
 	if !hasIPv4Route() {
-		dnsServer, strategy = "2606:4700:4700::1111", "prefer_ipv6"
+		strategy = "prefer_ipv6"
 	}
 	inbounds := []any{}
 	accounts := []string{}
@@ -72,7 +73,7 @@ func buildConfig(s *State) map[string]any {
 	cfg := map[string]any{
 		"log": map[string]any{"level": "info", "output": pathSBLog(), "timestamp": true},
 		"dns": map[string]any{
-			"servers":    []any{map[string]any{"type": "udp", "tag": "dns", "server": dnsServer}},
+			"servers":    []any{map[string]any{"type": "local", "tag": "dns"}},
 			"strategy":   strategy,
 			"optimistic": map[string]any{"enabled": true},
 		},

@@ -12,9 +12,13 @@ import (
 
 // ruleOverview 直连节点分流总览：中转管理和 WARP 分流顶部共用，两边一字不差
 func ruleOverview(s *State) {
-	if len(s.Rules) == 0 {
+	global := s.Warp.Ready() && s.Warp.Global
+	if len(s.Rules) == 0 && !global {
 		printf("  %s直连节点分流：%s暂无规则\n", cD, cNC)
 		return
+	}
+	if len(s.Nodes) == 0 {
+		printf("  %s当前没有节点，以下规则暂不生效%s\n", cD, cNC)
 	}
 	rules := append([]SplitRule(nil), s.Rules...)
 	sort.SliceStable(rules, func(i, j int) bool {
@@ -24,11 +28,19 @@ func ruleOverview(s *State) {
 		}
 		return rules[i].File < rules[j].File
 	})
-	printf("  %s直连节点分流：（共 %d 条）%s\n", cD, len(rules), cNC)
+	if global {
+		printf("  %s直连节点分流：%s%s全部出口流量走 WARP%s\n", cD, cNC, cC, cNC)
+	} else {
+		printf("  %s直连节点分流：（共 %d 条）%s\n", cD, len(rules), cNC)
+	}
 	for _, r := range rules {
 		dest := cC + "WARP" + cNC
-		if r.Landing != "" {
+		switch {
+		case r.Landing != "":
 			dest = cB + "落地机 " + r.Landing + cNC
+		case global:
+			// 全局期间网站规则保留，关闭全局后恢复按网站分流
+			dest = cD + "WARP（已暂停，关闭全局后恢复）" + cNC
 		}
 		printf("    %s → %s\n", pad(cTxt+ruleDisplay(r.File)+cNC, 16), dest)
 	}
@@ -199,6 +211,7 @@ func addFullRelay() {
 		pause()
 		return
 	}
+	printf("  %s说明：选择用户连接本机所用的节点，该节点的流量将全部转发至落地机。%s\n\n", cD, cNC)
 	for i, n := range nodes {
 		printf("  %s%d.%s %s%s%s\n", cC, i+1, cNC, cTxt, n.ID, cNC)
 	}
@@ -248,6 +261,7 @@ func addRelayRules(s *State, files []string) {
 	if !confirmTakeover(s, files, false) {
 		return
 	}
+	printf("  %s说明：所选网站的流量将转发至落地机，请填写落地标识并粘贴对接串。%s\n\n", cD, cNC)
 	l, ok := askLanding()
 	if !ok {
 		return

@@ -216,9 +216,9 @@ func (w *Warp) EndpointText() string {
 	return warpDefaultEndpoint
 }
 
-// warpInUse 有 WARP 分流规则或开了全局
+// warpInUse 有节点，且有 WARP 分流规则或开了全局；没有节点时不连 WARP
 func warpInUse(s *State) bool {
-	if !s.Warp.Ready() {
+	if !s.Warp.Ready() || len(s.Nodes) == 0 {
 		return false
 	}
 	if s.Warp.Global {

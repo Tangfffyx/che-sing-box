@@ -144,6 +144,9 @@ func TestRouteConfig(t *testing.T) {
 	if got := strings.Join(order, ","); got != "landing-香港,landing-sg,landing-sg,warp" {
 		t.Errorf("规则顺序：%s", got)
 	}
+	if !strings.Contains(js, `"servers":[{"tag":"dns","type":"local"}]`) || strings.Contains(js, "1.1.1.1") {
+		t.Errorf("DNS 应使用机器自己的：%v", cfg["dns"])
+	}
 	if cfg["route"].(map[string]any)["final"] != "direct" || !strings.Contains(js, `"persistent_keepalive_interval":25`) {
 		t.Error("WARP 按网站时出口默认应直连，且保活 25 秒")
 	}
@@ -174,6 +177,14 @@ func TestRouteConfig(t *testing.T) {
 	if bin != "" {
 		checkState(t, s)
 	}
+
+	// 没有节点：规则保留，但不连 WARP
+	nodes := s.Nodes
+	s.Nodes = nil
+	if strings.Contains(mustJSON(buildConfig(s)), "wireguard") || !s.Warp.Global || len(s.Rules) == 0 {
+		t.Error("没有节点时不应连 WARP，规则和全局开关应保留")
+	}
+	s.Nodes = nodes
 
 	// 名单没下载下来：先不写这条规则，配置照样能通过
 	os.Remove(rulePath("geosite-google"))

@@ -88,7 +88,7 @@ func viewLog() {
 		return
 	}
 	defer f.Close()
-	printf("  %s正在显示最近 10 行日志，并进入实时跟踪；按 Ctrl+C 返回菜单。%s\n\n", cY, cNC)
+	printf("  %s正在显示实时日志，按 Ctrl+C 返回菜单%s\n\n", cY, cNC)
 	printf("%s", lastLines(f, 10))
 
 	sig := make(chan os.Signal, 1)
