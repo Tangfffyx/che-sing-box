@@ -3,6 +3,7 @@ package main
 // 中转真实流量：本机 sing-box（che 生成的配置）→ 落地机（另一个 sing-box SOCKS）→ 网页。需要 CHE_TEST_SINGBOX。
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -21,6 +22,13 @@ func runSingBox(t *testing.T, bin string, cfg map[string]any, waitPort int) func
 	p := filepath.Join(t.TempDir(), "c.json")
 	os.WriteFile(p, data, 0o600)
 	cmd := exec.Command(bin, "run", "-c", p)
+	var logs bytes.Buffer
+	cmd.Stderr = &logs
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("sing-box 日志：\n%s", logs.String())
+		}
+	})
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

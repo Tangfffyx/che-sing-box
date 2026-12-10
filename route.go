@@ -2,6 +2,7 @@ package main
 
 // 出口与分流：落地机、全部流量中转、按网站分流、WARP。
 // 优先级：全部流量中转的节点 → 部分流量中转 → WARP 按网站 → WARP 全局 → 直连。
+// 默认出口永远是直连。
 
 import (
 	"errors"
@@ -258,7 +259,8 @@ func warpEndpointConfig(w *Warp) map[string]any {
 }
 
 // routeConfig 生成出口和路由规则。relayAccounts：落地标识 → 走该落地机的全部流量中转账号
-func routeConfig(s *State, relayAccounts map[string][]string) (outbounds, endpoints, ruleSets, rules []any, final string) {
+// inboundTags：写进配置的入站，全局 WARP 只接管它们的流量。
+func routeConfig(s *State, relayAccounts map[string][]string, inboundTags []string) (outbounds, endpoints, ruleSets, rules []any, final string) {
 	outbounds = []any{map[string]any{"type": "direct", "tag": "direct"}}
 	rules = []any{map[string]any{"action": "sniff"}}
 	final = "direct"
@@ -296,8 +298,10 @@ func routeConfig(s *State, relayAccounts map[string][]string) (outbounds, endpoi
 		if len(warpSets) > 0 && !s.Warp.Global {
 			rules = append(rules, map[string]any{"rule_set": warpSets, "outbound": "warp"})
 		}
-		if s.Warp.Global {
-			final = "warp"
+		// 全局 WARP 不改默认出口：sing-box 自己的域名查询走默认出口，
+		// 若默认出口是 WARP，连 WARP 服务器地址都查不到，会绕成死圈。
+		if s.Warp.Global && len(inboundTags) > 0 {
+			rules = append(rules, map[string]any{"inbound": inboundTags, "outbound": "warp"})
 		}
 	}
 	for _, l := range s.Landings {

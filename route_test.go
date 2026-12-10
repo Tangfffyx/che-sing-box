@@ -165,8 +165,11 @@ func TestRouteConfig(t *testing.T) {
 	s.Warp.Global = true
 	s.Warp.Endpoint = "162.159.192.1:2408"
 	cfg = buildConfig(s)
-	if cfg["route"].(map[string]any)["final"] != "warp" || strings.Contains(mustJSON(cfg), `"outbound":"warp"`) {
-		t.Error("全局 WARP：final 应为 warp，且不需要单独的网站规则")
+	rules = cfg["route"].(map[string]any)["rules"].([]any)
+	last := rules[len(rules)-1].(map[string]any)
+	if cfg["route"].(map[string]any)["final"] != "direct" || last["outbound"] != "warp" || last["inbound"] == nil ||
+		strings.Count(mustJSON(cfg), `"outbound":"warp"`) != 1 {
+		t.Errorf("全局 WARP：默认出口仍是直连（否则查不到 WARP 地址），用户流量全部走 WARP，不需要单独的网站规则：%v", rules)
 	}
 	if bin != "" {
 		checkState(t, s)

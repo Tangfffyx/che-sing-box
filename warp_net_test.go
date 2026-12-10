@@ -57,8 +57,10 @@ func TestWarpNet(t *testing.T) {
 	a := credFor(s.Admin(), s.Node("socks-1080"))
 	tr := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "socks5", User: url.UserPassword(a.Name, a.Password), Host: fmt.Sprintf("127.0.0.1:%d", sk)})}
 	var body string
+	var err2 error
 	for i := 0; i < 5; i++ {
 		resp, err := (&http.Client{Transport: tr, Timeout: 10 * time.Second}).Get("https://www.cloudflare.com/cdn-cgi/trace")
+		err2 = err
 		if err == nil {
 			b, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
@@ -68,6 +70,6 @@ func TestWarpNet(t *testing.T) {
 		time.Sleep(2 * time.Second)
 	}
 	if !strings.Contains(body, "warp=on") {
-		t.Errorf("全部出口走 WARP 后应显示 warp=on，实际：%q", body)
+		t.Errorf("全部出口走 WARP 后应显示 warp=on，实际：%q %v", body, err2)
 	}
 }

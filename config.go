@@ -36,6 +36,7 @@ func buildConfig(s *State) map[string]any {
 	inbounds := []any{}
 	accounts := []string{}
 	relayAccounts := map[string][]string{}
+	var inboundTags []string
 	for i := range s.Nodes {
 		n := &s.Nodes[i]
 		var creds []Cred
@@ -54,11 +55,12 @@ func buildConfig(s *State) map[string]any {
 			continue
 		}
 		inbounds = append(inbounds, buildInbound(n, creds))
+		inboundTags = append(inboundTags, n.ID)
 		for _, c := range creds {
 			accounts = append(accounts, c.Name)
 		}
 	}
-	outbounds, endpoints, ruleSets, rules, final := routeConfig(s, relayAccounts)
+	outbounds, endpoints, ruleSets, rules, final := routeConfig(s, relayAccounts, inboundTags)
 	route := map[string]any{
 		"rules":                   rules,
 		"final":                   final,
