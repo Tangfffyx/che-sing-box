@@ -57,6 +57,8 @@ func checkState(t *testing.T, s *State) {
 }
 
 func TestConfigAllProtocols(t *testing.T) {
+	orig := hasIPv4Route
+	defer func() { hasIPv4Route = orig }()
 	for _, v4 := range []bool{true, false} {
 		hasIPv4Route = func() bool { return v4 }
 		checkState(t, testState(t))
