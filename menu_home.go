@@ -55,7 +55,11 @@ func homeMenu() {
 		menuItem("2", cC, "节点管理")
 		menuItem("3", cC, "中转管理")
 		menuItem("4", cC, "导出配置")
-		menuItem("5", cC, "用户管理")
+		userBadge := ""
+		if n := stoppedCount(s); n > 0 {
+			userBadge = "   " + cY + fmt.Sprintf("! %d停用", n) + cNC
+		}
+		printf("  %s5.%s %s用户管理%s%s\n", cC, cNC, cTxt, cNC, userBadge)
 		menuItem("6", cC, "WARP 分流")
 		menuItem("7", cC, "Telegram Bot")
 		menuItem("8", cC, "系统工具")
@@ -69,7 +73,9 @@ func homeMenu() {
 			nodeMenu()
 		case "4":
 			exportMenu()
-		case "3", "5", "6", "7":
+		case "5":
+			userMenu()
+		case "3", "6", "7":
 			flashWarn("该功能将在后续测试版开放。")
 		case "8":
 			toolsMenu()

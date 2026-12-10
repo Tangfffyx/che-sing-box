@@ -40,9 +40,12 @@ type State struct {
 }
 
 type Server struct {
+	APIPort       int    `json:"api_port,omitempty"`        // sing-box 流量统计接口端口（仅本机）
 	PublicIP      string `json:"public_ip,omitempty"`       // 上次成功获取的公网 IP（取不到时兜底）
 	LatestSingBox string `json:"latest_sing_box,omitempty"` // 后台每天查到的 sing-box 最新版本
 	CheckedAt     int64  `json:"checked_at,omitempty"`      // 上次查新版本的时间
+	SyncedAt      int64  `json:"synced_at,omitempty"`       // 后台上次结算流量、执行规则的时间
+	SyncErr       string `json:"sync_err,omitempty"`        // 后台上次结算失败的原因
 }
 
 // Node 是一个节点。用户密码不存，由用户总密钥 + 节点 id + 节点暗码现场推导。
@@ -64,9 +67,20 @@ type Node struct {
 }
 
 type User struct {
-	Name string `json:"name"`
-	UID  string `json:"uid"` // 固定随机 uid，防止删了再建同名用户时 TG 绑定串到新人
-	Key  string `json:"key"` // 总密钥（base64 32 字节）
+	Name      string   `json:"name"`
+	UID       string   `json:"uid"`                         // 固定随机 uid，防止删了再建同名用户时 TG 绑定串到新人
+	Key       string   `json:"key"`                         // 总密钥（base64 32 字节），重置密钥即换新
+	Manual    bool     `json:"manual_disabled,omitempty"`   // 手动停用
+	QuotaGB   int64    `json:"quota_gb,omitempty"`          // 流量上限（GB），0 不限
+	ResetDay  int      `json:"reset_day,omitempty"`         // 重置日：0 不重置、1～29、32 月底
+	LastReset string   `json:"last_reset_period,omitempty"` // 上次重置的账期（YYYY-MM）
+	ExpireAt  string   `json:"expire_at,omitempty"`         // 到期日（YYYY-MM-DD），空为永久
+	Up        int64    `json:"used_up,omitempty"`           // 已用上行（字节）
+	Down      int64    `json:"used_down,omitempty"`         // 已用下行（字节）
+	Adjust    int64    `json:"adjust,omitempty"`            // 修正流量（字节，可为负）
+	AllNodes  bool     `json:"all_nodes,omitempty"`         // 分配全部节点（含以后新装的）
+	Nodes     []string `json:"nodes,omitempty"`             // 指定节点 id
+	CreatedAt string   `json:"created_at,omitempty"`
 }
 
 const adminName = "admin"
@@ -74,6 +88,15 @@ const adminName = "admin"
 func (s *State) Admin() *User {
 	for i := range s.Users {
 		if s.Users[i].Name == adminName {
+			return &s.Users[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) User(name string) *User {
+	for i := range s.Users {
+		if s.Users[i].Name == name {
 			return &s.Users[i]
 		}
 	}
@@ -110,12 +133,26 @@ func randBytes(n int) []byte {
 
 func randHex(n int) string { return hex.EncodeToString(randBytes(n)) }
 
+func newKey() string { return base64.StdEncoding.EncodeToString(randBytes(32)) }
+
 func newUser(name string) User {
-	return User{Name: name, UID: randHex(8), Key: base64.StdEncoding.EncodeToString(randBytes(32))}
+	return User{Name: name, UID: randHex(8), Key: newKey(), CreatedAt: nowText()}
 }
 
 func newState() *State {
-	return &State{Version: stateVersion, Users: []User{newUser(adminName)}}
+	s := &State{Version: stateVersion, Users: []User{newUser(adminName)}}
+	s.Server.APIPort = pickAPIPort()
+	return s
+}
+
+// pickAPIPort 流量统计接口端口：从 18086 起找一个本机没人用的
+func pickAPIPort() int {
+	for p := 18086; p < 18186; p++ {
+		if portOwner(p, "tcp") == "" {
+			return p
+		}
+	}
+	return 18086
 }
 
 func stateExists() bool {
@@ -138,6 +175,9 @@ func loadState() (*State, error) {
 	}
 	if s.Admin() == nil {
 		s.Users = append([]User{newUser(adminName)}, s.Users...)
+	}
+	if s.Server.APIPort == 0 {
+		s.Server.APIPort = pickAPIPort()
 	}
 	return s, nil
 }

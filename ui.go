@@ -297,3 +297,48 @@ func renderQR(content string) (string, error) {
 	}
 	return sb.String(), nil
 }
+
+// table 按真实显示宽度对齐打印表格（表头暗色、上下两条细横线），返回横线宽度
+func table(headers []string, rows [][]string, minW int) int {
+	widths := make([]int, len(headers))
+	for i, h := range headers {
+		widths[i] = displayWidth(h)
+	}
+	for _, r := range rows {
+		for i, c := range r {
+			if w := displayWidth(c); w > widths[i] {
+				widths[i] = w
+			}
+		}
+	}
+	line := func(cells []string, dim bool) string {
+		var sb strings.Builder
+		for i, c := range cells {
+			if dim {
+				c = cD + c + cNC
+			}
+			if i < len(cells)-1 {
+				c = pad(c, widths[i]+2)
+			}
+			sb.WriteString(c)
+		}
+		return sb.String()
+	}
+	total := 0
+	for i, w := range widths {
+		total += w
+		if i < len(widths)-1 {
+			total += 2
+		}
+	}
+	if total < minW {
+		total = minW
+	}
+	printf("  %s\n", line(headers, true))
+	hr(total)
+	for _, r := range rows {
+		printf("  %s\n", line(r, false))
+	}
+	hr(total)
+	return total
+}

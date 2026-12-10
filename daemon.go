@@ -2,9 +2,9 @@ package main
 
 // che 后台服务（che daemon）：
 //   - 启动时（含开机）按清单补回 Hysteria2 端口跳跃规则
+//   - 每 3 分钟结算流量，执行到期 / 重置日 / 超流量规则（状态有变化才重新生成配置）
 //   - 每 3 分钟裁剪超过 10 MB 的日志
 //   - 每天查一次 sing-box 有没有新版本（首页显示 ↑ 提示）
-// 第 2 段起在这里加入流量结算和到期 / 超流量 / 重置日规则。
 
 import (
 	"log"
@@ -35,6 +35,13 @@ func runDaemon() {
 
 func daemonTick() {
 	trimLog(pathSBLog())
+	if stateExists() && fileExists(pathBin()) {
+		now := time.Now().Unix()
+		if _, err := commitState(func(s *State) error { s.Server.SyncedAt, s.Server.SyncErr = now, ""; return nil }); err != nil {
+			log.Printf("流量结算或应用配置失败：%v", err)
+			updateState(func(s *State) error { s.Server.SyncedAt, s.Server.SyncErr = now, err.Error(); return nil })
+		}
+	}
 	s, err := loadState()
 	if err != nil {
 		return

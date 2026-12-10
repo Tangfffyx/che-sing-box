@@ -450,7 +450,7 @@ func installNodesMenu() {
 
 	var applied *State
 	err = spin("正在应用节点配置...", func() error {
-		return updateState(func(s *State) error {
+		applied, err = commitState(func(s *State) error {
 			for _, n := range added {
 				if s.Node(n.ID) != nil {
 					return fmt.Errorf("节点 %s 已存在", n.ID)
@@ -458,12 +458,9 @@ func installNodesMenu() {
 				s.Nodes = append(s.Nodes, n)
 			}
 			s.SortNodes()
-			if err := applyConfig(s); err != nil {
-				return err
-			}
-			applied = s
 			return nil
 		})
+		return err
 	})
 	if err != nil {
 		warn("节点安装失败。")
@@ -559,8 +556,9 @@ func removeNodesMenu() {
 	}
 	var applied *State
 	err = spin("正在卸载节点并应用配置...", func() error {
-		return updateState(func(st *State) error {
+		applied, err = commitState(func(st *State) error {
 			keep := st.Nodes[:0]
+			var ids []string
 			for _, n := range st.Nodes {
 				drop := false
 				for _, r := range removed {
@@ -568,17 +566,17 @@ func removeNodesMenu() {
 						drop = true
 					}
 				}
-				if !drop {
+				if drop {
+					ids = append(ids, n.ID)
+				} else {
 					keep = append(keep, n)
 				}
 			}
 			st.Nodes = keep
-			if err := applyConfig(st); err != nil {
-				return err
-			}
-			applied = st
+			removeNodeFromUsers(st, ids)
 			return nil
 		})
+		return err
 	})
 	if err != nil {
 		warn("节点卸载失败。")

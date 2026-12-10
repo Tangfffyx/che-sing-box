@@ -259,3 +259,49 @@ func TestCustomPortPrompt(t *testing.T) {
 		}
 	}
 }
+
+// 用户进出配置：停用的用户不写进配置；没有可用账号的节点整个不写；统计接口只认本机
+func TestConfigUsers(t *testing.T) {
+	s := testState(t)
+	today = func() string { return "2026-12-10" }
+	defer func() { today = func() string { return "2026-12-10" } }()
+	s.Users = append(s.Users,
+		User{Name: "hann", Key: newKey(), Nodes: []string{"anytls-443", "socks-1080"}},
+		User{Name: "bob", Key: newKey(), AllNodes: true, ExpireAt: "2026-12-10"},  // 已过期
+		User{Name: "amy", Key: newKey(), AllNodes: true, QuotaGB: 1, Up: 2 * gib}, // 超流量
+		User{Name: "joe", Key: newKey(), AllNodes: true},
+	)
+	cfg := buildConfig(s)
+	names := map[string][]string{}
+	for _, in := range cfg["inbounds"].([]any) {
+		m := in.(map[string]any)
+		for _, u := range m["users"].([]map[string]any) {
+			n, _ := u["name"].(string)
+			if n == "" {
+				n = u["username"].(string)
+			}
+			names[m["tag"].(string)] = append(names[m["tag"].(string)], n)
+		}
+	}
+	if got := strings.Join(names["anytls-443"], ","); got != "anytls-443,hann@anytls-443,joe@anytls-443" {
+		t.Errorf("anytls 账号：%s", got)
+	}
+	if got := strings.Join(names["mieru-8080"], ","); got != "mieru-8080,joe@mieru-8080" {
+		t.Errorf("mieru 账号：%s", got)
+	}
+	api := cfg["experimental"].(map[string]any)["v2ray_api"].(map[string]any)
+	if !strings.HasPrefix(api["listen"].(string), "127.0.0.1:") || len(api["stats"].(map[string]any)["users"].([]string)) != 22 {
+		t.Errorf("统计接口配置不对：%v", api)
+	}
+	checkState(t, s)
+
+	// 管理员也停用、其他人也都停用：没有账号的节点整个不写（防止 SOCKS 变成公开代理）
+	s.Admin().Manual = true
+	s.User("hann").Manual = true
+	s.User("joe").Manual = true
+	cfg = buildConfig(s)
+	if n := len(cfg["inbounds"].([]any)); n != 0 {
+		t.Errorf("全部停用后不应有入站，实际 %d", n)
+	}
+	checkState(t, s)
+}

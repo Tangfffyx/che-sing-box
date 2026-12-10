@@ -6,14 +6,26 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 )
 
-// nodeUsers 返回可以使用某节点的用户（第 1 段只有管理员；管理员永远拥有全部节点）
+// nodeUsers 返回可以使用某节点的用户：管理员永远拥有全部节点；停用的用户不写进配置
 func nodeUsers(s *State, n *Node) []*User {
-	return []*User{s.Admin()}
+	day := today()
+	var res []*User
+	if a := s.Admin(); a != nil && a.Status(day) == stNormal {
+		res = append(res, a)
+	}
+	for i := range s.Users {
+		u := &s.Users[i]
+		if u.Name != adminName && u.HasNode(n.ID) && u.Status(day) == stNormal {
+			res = append(res, u)
+		}
+	}
+	return res
 }
 
 func buildConfig(s *State) map[string]any {
@@ -22,9 +34,18 @@ func buildConfig(s *State) map[string]any {
 		dnsServer, strategy = "2606:4700:4700::1111", "prefer_ipv6"
 	}
 	inbounds := []any{}
+	accounts := []string{}
 	for i := range s.Nodes {
 		n := &s.Nodes[i]
-		inbounds = append(inbounds, buildInbound(n, nodeUsers(s, n)))
+		users := nodeUsers(s, n)
+		if len(users) == 0 {
+			// 没有可用账号时整个入站不写：空账号的 SOCKS 会变成公开代理，SS 会退化成只凭服务器密钥就能连
+			continue
+		}
+		inbounds = append(inbounds, buildInbound(n, users))
+		for _, u := range users {
+			accounts = append(accounts, accountName(u.Name, n.ID))
+		}
 	}
 	return map[string]any{
 		"log": map[string]any{"level": "info", "output": pathSBLog(), "timestamp": true},
@@ -43,6 +64,10 @@ func buildConfig(s *State) map[string]any {
 		},
 		"experimental": map[string]any{
 			"cache_file": map[string]any{"enabled": true, "path": pathCache(), "store_dns": true},
+			"v2ray_api": map[string]any{
+				"listen": fmt.Sprintf("127.0.0.1:%d", s.Server.APIPort),
+				"stats":  map[string]any{"enabled": true, "users": accounts},
+			},
 		},
 	}
 }
@@ -68,7 +93,7 @@ func checkConfig(bin, path string) error {
 	return nil
 }
 
-// applyConfig 生成配置 → 和当前一样就什么都不做 → 检查 → 写入 → 热重载（失败自动重启）
+// applyConfig 必须在清单锁内调用。生成配置 → 和当前一样就什么都不做 → 检查 → 写入 → 热重载（失败自动重启）
 func applyConfig(s *State) error {
 	data, err := renderConfig(s)
 	if err != nil {
@@ -83,7 +108,7 @@ func applyConfig(s *State) error {
 		}
 		return writeFileAtomic(pathConfig(), data, 0o600)
 	}
-	if bytes.Equal(old, data) && svcActive(svcSB) {
+	if bytes.Equal(old, data) {
 		return nil
 	}
 	tmp := pathConfig() + ".new"
@@ -101,8 +126,9 @@ func applyConfig(s *State) error {
 	if err := writeFileAtomic(pathConfig(), data, 0o600); err != nil {
 		return err
 	}
-	if !svcInstalled(svcSB) {
-		return nil
+	if !svcInstalled(svcSB) || !svcActive(svcSB) {
+		return nil // 服务被手动停止时只更新配置，不擅自启动
 	}
+	settleLocked(s) // 热重载会把流量计数清零：先读走
 	return reloadSingBox(false)
 }

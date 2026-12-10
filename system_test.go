@@ -65,6 +65,49 @@ func TestSystemInstall(t *testing.T) {
 		t.Fatal("重复安装应直接提示已是最新")
 	}
 
+	// 多用户：新增用户 → 经 SOCKS 节点下载 → 流量记到该用户；停用（热重载）前先结算，流量不丢；停用后连不上
+	web := serveWeb(t)
+	if _, err := commitState(func(s *State) error {
+		u := newUser("hann")
+		u.AllNodes = true
+		s.Users = append(s.Users, u)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = loadState()
+	c := credFor(s.User("hann"), s.Node("socks-1080"))
+	if err := socksGet(c.Name, c.Password, 1080, web); err != nil {
+		t.Fatalf("新用户连不上：%v", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	settleTraffic()
+	s, _ = loadState()
+	if d := s.User("hann").Down; d < 1<<20 {
+		t.Errorf("流量没有记到用户上：%d", d)
+	}
+	if err := socksGet(c.Name, c.Password, 1080, web); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	pid0 := sbPID()
+	if _, err := commitState(func(s *State) error { s.User("hann").Manual = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = loadState()
+	if d := s.User("hann").Down; d < 2<<20 {
+		t.Errorf("热重载前应先结算流量：%d", d)
+	}
+	if sbPID() != pid0 {
+		t.Error("停用用户应走热重载")
+	}
+	if err := socksGet(c.Name, c.Password, 1080, web); err == nil {
+		t.Error("停用后不应还能连接")
+	}
+	if err := socksGet(s.Node("socks-1080").ID, credFor(s.Admin(), s.Node("socks-1080")).Password, 1080, web); err != nil {
+		t.Errorf("管理员应不受影响：%v", err)
+	}
+
 	// 热重载：卸载一个节点，sing-box 进程不变
 	pid := sbPID()
 	feed("8\n\n")

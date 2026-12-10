@@ -38,22 +38,15 @@ func toolsMenu() {
 		printf("\n")
 		switch prompt("请选择操作（回车返回）: ") {
 		case "1":
-			serviceAction("重启 sing-box", "正在重启 sing-box 并检查状态...", "sing-box 已重启并运行正常。", func() error {
-				if err := applyConfig(s); err != nil {
-					return err
-				}
-				return reloadSingBox(true)
-			})
+			serviceAction("重启 sing-box", "正在重启 sing-box 并检查状态...", "sing-box 已重启并运行正常。", restartSingBox)
 		case "2":
 			if running {
-				serviceAction("停止 sing-box", "正在停止 sing-box...", "sing-box 已停止。", func() error { return svcDo("stop", svcSB) })
-			} else {
-				serviceAction("启动 sing-box", "正在启动 sing-box...", "sing-box 已启动并运行正常。", func() error {
-					if err := applyConfig(s); err != nil {
-						return err
-					}
-					return reloadSingBox(true)
+				serviceAction("停止 sing-box", "正在停止 sing-box...", "sing-box 已停止。", func() error {
+					settleTraffic()
+					return svcDo("stop", svcSB)
 				})
+			} else {
+				serviceAction("启动 sing-box", "正在启动 sing-box...", "sing-box 已启动并运行正常。", restartSingBox)
 			}
 		case "3":
 			viewLog()
@@ -196,8 +189,35 @@ func diagnostics() {
 	kv("系统环境", fmt.Sprintf("%s | %s | init=%s", osName(), archLabel(), initName()))
 	kv("服务状态", fmt.Sprintf("sing-box %s | 后台服务 %s | 配置检查: %s", state(svcSB), state(svcChe), cfg))
 	kv("清单状态", stateText)
+	sync := "暂无"
+	if t := s.Server.SyncedAt; t > 0 {
+		sync = time.Unix(t, 0).In(bizTZ).Format("2006-01-02 15:04:05") + " 正常"
+		if s.Server.SyncErr != "" {
+			sync = time.Unix(t, 0).In(bizTZ).Format("2006-01-02 15:04:05") + " 失败：" + s.Server.SyncErr
+		}
+	}
+	kv("最近同步", sync)
 	kv("节点概况", fmt.Sprintf("节点=%d | 端口跳跃=%d | 中转=0 | 用户=%d", len(s.Nodes), hops, len(s.Users)))
 	kv("扩展功能", "WARP=未开启 | Telegram=未启用")
 	printf("\n")
 	pause()
+}
+
+// restartSingBox 按清单重新生成配置并完整重启 sing-box（先结算流量）
+func restartSingBox() error {
+	return withLock(func() error {
+		s, err := loadState()
+		if err != nil {
+			return err
+		}
+		applyRules(s, today())
+		if err := applyConfig(s); err != nil {
+			return err
+		}
+		settleLocked(s)
+		if err := saveState(s); err != nil {
+			return err
+		}
+		return reloadSingBox(true)
+	})
 }

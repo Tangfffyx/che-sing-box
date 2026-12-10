@@ -493,6 +493,7 @@ func deployServices() error {
 	}
 	svcDo("enable", svcSB)
 	svcDo("enable", svcChe)
+	settleTraffic() // 重启会把流量计数清零：先读走
 	if err := reloadSingBox(true); err != nil {
 		return err
 	}
