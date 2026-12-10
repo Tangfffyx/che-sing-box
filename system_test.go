@@ -17,6 +17,15 @@ func TestSystemInstall(t *testing.T) {
 	}
 	cheDir = "/etc/che"
 	defer func() { out = os.Stdout }()
+	t.Cleanup(func() {
+		if t.Failed() {
+			b, _ := os.ReadFile(pathSBLog())
+			if len(b) > 6000 {
+				b = b[len(b)-6000:]
+			}
+			t.Logf("sing-box 日志末尾：\n%s", ansiRegex.ReplaceAllString(string(b), ""))
+		}
+	})
 
 	// 安装 sing-box，再用极速配置装 8 个协议
 	buf := feed("\n")
