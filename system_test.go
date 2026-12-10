@@ -77,7 +77,15 @@ func TestSystemInstall(t *testing.T) {
 	}
 	s, _ = loadState()
 	c := credFor(s.User("hann"), s.Node("socks-1080"))
-	if err := socksGet(c.Name, c.Password, 1080, web); err != nil {
+	// 热重载后 sing-box 需要片刻重新监听端口，最多等 3 秒
+	var err error
+	for i := 0; i < 15; i++ {
+		if err = socksGet(c.Name, c.Password, 1080, web); err == nil {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if err != nil {
 		t.Fatalf("新用户连不上：%v", err)
 	}
 	time.Sleep(300 * time.Millisecond)
