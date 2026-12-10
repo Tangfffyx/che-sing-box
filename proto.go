@@ -69,15 +69,14 @@ func certPath(id string) (string, string) {
 // ---------- 入站 ----------
 
 // buildInbound 生成一个节点的 sing-box 入站，users 为可以使用这个节点的用户
-func buildInbound(n *Node, users []*User) map[string]any {
+func buildInbound(n *Node, creds []Cred) map[string]any {
 	in := map[string]any{
 		"tag":         n.ID,
 		"listen":      "::",
 		"listen_port": n.Port,
 	}
 	var list []map[string]any
-	for _, u := range users {
-		c := credFor(u, n)
+	for _, c := range creds {
 		switch n.Proto {
 		case "vless-reality":
 			list = append(list, map[string]any{"name": c.Name, "uuid": c.UUID, "flow": "xtls-rprx-vision"})

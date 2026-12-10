@@ -75,7 +75,11 @@ func homeMenu() {
 			exportMenu()
 		case "5":
 			userMenu()
-		case "3", "6", "7":
+		case "3":
+			relayMenu()
+		case "6":
+			warpMenu()
+		case "7":
 			flashWarn("该功能将在后续测试版开放。")
 		case "8":
 			toolsMenu()
@@ -99,9 +103,9 @@ func homeSummary(s *State) {
 	if len(s.Nodes) > 0 {
 		dot = cG + "●" + cNC
 	}
-	kv("资源概览", fmt.Sprintf("%s %s节点%s%s%d%s %s·%s %s中转%s%s0%s %s·%s %s用户%s%s%d%s",
-		dot, cD, cNC, cC, len(s.Nodes), cNC, cD, cNC, cD, cNC, cB, cNC, cD, cNC, cD, cNC, cW, len(s.Users), cNC))
-	kv("WARP分流", cD+"○ 未启用"+cNC)
+	kv("资源概览", fmt.Sprintf("%s %s节点%s%s%d%s %s·%s %s中转%s%s%d%s %s·%s %s用户%s%s%d%s",
+		dot, cD, cNC, cC, len(s.Nodes), cNC, cD, cNC, cD, cNC, cB, len(s.Relays)+relayRuleCount(s), cNC, cD, cNC, cD, cNC, cW, len(s.Users), cNC))
+	kv("WARP分流", warpStatusText(s))
 	kv("TG Bot", cD+"○ 未启用"+cNC)
 }
 
@@ -181,4 +185,16 @@ func uninstallMenu() {
 		okf("已彻底卸载并清空所有文件，无需手动清理。")
 		os.Exit(0)
 	}
+}
+
+// warpStatusText 首页 WARP 一行
+func warpStatusText(s *State) string {
+	n := len(s.Rules) - relayRuleCount(s)
+	switch {
+	case s.Warp.Ready() && s.Warp.Global:
+		return cG + "● 全部出口流量" + cNC
+	case s.Warp.Ready() && n > 0:
+		return cG + "● " + fmt.Sprintf("%d 条网站规则", n) + cNC
+	}
+	return cD + "○ 未启用" + cNC
 }

@@ -4,7 +4,7 @@ package main
 //   - 启动时（含开机）按清单补回 Hysteria2 端口跳跃规则
 //   - 每 3 分钟结算流量，执行到期 / 重置日 / 超流量规则（状态有变化才重新生成配置）
 //   - 每 3 分钟裁剪超过 10 MB 的日志
-//   - 每天查一次 sing-box 有没有新版本（首页显示 ↑ 提示）
+//   - 每天查一次 sing-box 有没有新版本（首页显示 ↑ 提示），并检查网站名单有没有更新
 
 import (
 	"log"
@@ -36,6 +36,9 @@ func runDaemon() {
 func daemonTick() {
 	trimLog(pathSBLog())
 	if stateExists() && fileExists(pathBin()) {
+		if s, err := loadState(); err == nil {
+			fetchMissingRules(s)
+		}
 		now := time.Now().Unix()
 		if _, err := commitState(func(s *State) error { s.Server.SyncedAt, s.Server.SyncErr = now, ""; return nil }); err != nil {
 			log.Printf("流量结算或应用配置失败：%v", err)
@@ -45,6 +48,10 @@ func daemonTick() {
 	s, err := loadState()
 	if err != nil {
 		return
+	}
+	if len(s.Rules) > 0 && time.Since(time.Unix(s.Server.RulesAt, 0)) >= 24*time.Hour {
+		updateRules(s)
+		updateState(func(s *State) error { s.Server.RulesAt = time.Now().Unix(); return nil })
 	}
 	if time.Since(time.Unix(s.Server.CheckedAt, 0)) >= 24*time.Hour {
 		if tag, err := latestTag(); err == nil {

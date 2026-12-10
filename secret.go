@@ -55,9 +55,12 @@ func accountName(user, nodeID string) string {
 	return user + "@" + nodeID
 }
 
-func credFor(u *User, n *Node) Cred {
-	raw := deriveRaw(u.Key, n.ID, n.Salt)
-	c := Cred{Name: accountName(u.Name, n.ID)}
+func credFor(u *User, n *Node) Cred { return credForID(u, n, n.ID) }
+
+// credForID 中转节点和源节点共用节点参数（协议、暗码），但用中转 id 推导，密码自然不同
+func credForID(u *User, n *Node, id string) Cred {
+	raw := deriveRaw(u.Key, id, n.Salt)
+	c := Cred{Name: accountName(u.Name, id)}
 	switch n.Proto {
 	case "vless-reality":
 		c.UUID = bytesToUUID(raw[:16])

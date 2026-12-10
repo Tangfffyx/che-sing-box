@@ -551,8 +551,12 @@ func removeNodesMenu() {
 		return
 	}
 	var removed []Node
+	var goneRelays []string
 	for _, i := range idxs {
 		removed = append(removed, s.Nodes[i-1])
+		for _, r := range relaysOf(s, s.Nodes[i-1].ID) {
+			goneRelays = append(goneRelays, r.ID)
+		}
 	}
 	var applied *State
 	err = spin("正在卸载节点并应用配置...", func() error {
@@ -599,5 +603,8 @@ func removeNodesMenu() {
 		}
 	}
 	okf("节点已卸载。")
+	if len(goneRelays) > 0 {
+		say("同时删除了基于这些节点的中转节点：%s", strings.Join(goneRelays, "、"))
+	}
 	pause()
 }

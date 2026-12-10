@@ -120,6 +120,24 @@ func exportUser(name string, locked bool) {
 				sb.WriteString("    " + cD + "用户 " + name + " 暂无可用节点，请先分配节点" + cNC + "\n")
 			}
 		}
+		var relayBlocks strings.Builder
+		for _, r := range s.Relays {
+			base := s.Node(r.Node)
+			if base == nil || !u.HasNode(r.ID) {
+				continue
+			}
+			rn := *base
+			rn.ID = r.ID
+			b, q := nodeBlock(&rn, u, ip)
+			relayBlocks.WriteString(b)
+			if q != nil {
+				items = append(items, *q)
+			}
+		}
+		if relayBlocks.Len() > 0 {
+			sb.WriteString("\n  " + cB + "中转节点" + cNC + "\n")
+			sb.WriteString(relayBlocks.String())
+		}
 		printf("%s\n", sb.String())
 		if !isTTY() {
 			return

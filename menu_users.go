@@ -233,9 +233,10 @@ func selectNodes(s *State, cur *User, msg string) (all bool, nodes []string, ok 
 		return ""
 	}
 	printf("  %sa.%s %s全部节点%s%s\n", cC, cNC, cTxt, cNC, mark(cur != nil && cur.AllNodes))
-	for i, n := range s.Nodes {
-		on := cur != nil && !cur.AllNodes && cur.HasNode(n.ID)
-		printf("  %s%d.%s %s%s%s%s\n", cC, i+1, cNC, cTxt, n.ID, cNC, mark(on))
+	ids := allNodeIDs(s)
+	for i, id := range ids {
+		on := cur != nil && !cur.AllNodes && cur.HasNode(id)
+		printf("  %s%d.%s %s%s%s%s\n", cC, i+1, cNC, cTxt, id, cNC, mark(on))
 	}
 	if cur != nil {
 		printf("  %s0.%s %s清除全部节点%s\n", cR, cNC, cTxt, cNC)
@@ -251,13 +252,13 @@ func selectNodes(s *State, cur *User, msg string) (all bool, nodes []string, ok 
 		case v == "0" && cur != nil:
 			return false, nil, true
 		}
-		idxs, bad := parseIndexes(v, len(s.Nodes))
+		idxs, bad := parseIndexes(v, len(ids))
 		if bad != "" || len(idxs) == 0 {
 			warn("输入无效：%s", bad)
 			continue
 		}
 		for _, i := range idxs {
-			nodes = append(nodes, s.Nodes[i-1].ID)
+			nodes = append(nodes, ids[i-1])
 		}
 		return false, nodes, true
 	}
@@ -309,9 +310,9 @@ func userCard(s *State, u *User, withNodes bool) {
 			lines = append(lines, label+cTxt+"全部节点"+cNC)
 		default:
 			var ids []string
-			for _, n := range s.Nodes {
-				if u.HasNode(n.ID) {
-					ids = append(ids, n.ID)
+			for _, id := range allNodeIDs(s) {
+				if u.HasNode(id) {
+					ids = append(ids, id)
 				}
 			}
 			if len(ids) == 0 {

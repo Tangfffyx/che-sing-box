@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// nodeUsers 返回可以使用某节点的用户：管理员永远拥有全部节点；停用的用户不写进配置
-func nodeUsers(s *State, n *Node) []*User {
+// nodeUsers 返回可以使用某节点（直连或中转）的用户：管理员永远拥有全部节点；停用的用户不写进配置
+func nodeUsers(s *State, id string) []*User {
 	day := today()
 	var res []*User
 	if a := s.Admin(); a != nil && a.Status(day) == stNormal {
@@ -21,7 +21,7 @@ func nodeUsers(s *State, n *Node) []*User {
 	}
 	for i := range s.Users {
 		u := &s.Users[i]
-		if u.Name != adminName && u.HasNode(n.ID) && u.Status(day) == stNormal {
+		if u.Name != adminName && u.HasNode(id) && u.Status(day) == stNormal {
 			res = append(res, u)
 		}
 	}
@@ -35,19 +35,39 @@ func buildConfig(s *State) map[string]any {
 	}
 	inbounds := []any{}
 	accounts := []string{}
+	relayAccounts := map[string][]string{}
 	for i := range s.Nodes {
 		n := &s.Nodes[i]
-		users := nodeUsers(s, n)
-		if len(users) == 0 {
+		var creds []Cred
+		for _, u := range nodeUsers(s, n.ID) {
+			creds = append(creds, credFor(u, n))
+		}
+		for _, r := range relaysOf(s, n.ID) {
+			for _, u := range nodeUsers(s, r.ID) {
+				c := credForID(u, n, r.ID)
+				creds = append(creds, c)
+				relayAccounts[r.Landing] = append(relayAccounts[r.Landing], c.Name)
+			}
+		}
+		if len(creds) == 0 {
 			// 没有可用账号时整个入站不写：空账号的 SOCKS 会变成公开代理，SS 会退化成只凭服务器密钥就能连
 			continue
 		}
-		inbounds = append(inbounds, buildInbound(n, users))
-		for _, u := range users {
-			accounts = append(accounts, accountName(u.Name, n.ID))
+		inbounds = append(inbounds, buildInbound(n, creds))
+		for _, c := range creds {
+			accounts = append(accounts, c.Name)
 		}
 	}
-	return map[string]any{
+	outbounds, endpoints, ruleSets, rules, final := routeConfig(s, relayAccounts)
+	route := map[string]any{
+		"rules":                   rules,
+		"final":                   final,
+		"default_domain_resolver": "dns",
+	}
+	if len(ruleSets) > 0 {
+		route["rule_set"] = ruleSets
+	}
+	cfg := map[string]any{
 		"log": map[string]any{"level": "info", "output": pathSBLog(), "timestamp": true},
 		"dns": map[string]any{
 			"servers":    []any{map[string]any{"type": "udp", "tag": "dns", "server": dnsServer}},
@@ -56,12 +76,8 @@ func buildConfig(s *State) map[string]any {
 		},
 		"ntp":       map[string]any{"enabled": true, "server": "time.apple.com", "server_port": 123, "interval": "30m"},
 		"inbounds":  inbounds,
-		"outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}},
-		"route": map[string]any{
-			"rules":                   []any{map[string]any{"action": "sniff"}},
-			"final":                   "direct",
-			"default_domain_resolver": "dns",
-		},
+		"outbounds": outbounds,
+		"route":     route,
 		"experimental": map[string]any{
 			"cache_file": map[string]any{"enabled": true, "path": pathCache(), "store_dns": true},
 			"v2ray_api": map[string]any{
@@ -70,6 +86,10 @@ func buildConfig(s *State) map[string]any {
 			},
 		},
 	}
+	if len(endpoints) > 0 {
+		cfg["endpoints"] = endpoints
+	}
+	return cfg
 }
 
 func renderConfig(s *State) ([]byte, error) {

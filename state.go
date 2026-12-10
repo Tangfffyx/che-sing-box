@@ -31,12 +31,49 @@ func pathSBLog() string    { return filepath.Join(cheDir, "logs", "sing-box.log"
 func pathCache() string    { return filepath.Join(cheDir, "cache.db") }
 func pathBackup() string   { return filepath.Join(cheDir, "backup") }
 func pathDownload() string { return filepath.Join(cheDir, "download") }
+func pathRules() string    { return filepath.Join(cheDir, "rules") }
 
 type State struct {
-	Version int    `json:"version"`
-	Server  Server `json:"server"`
-	Nodes   []Node `json:"nodes"`
-	Users   []User `json:"users"`
+	Version  int         `json:"version"`
+	Server   Server      `json:"server"`
+	Nodes    []Node      `json:"nodes"`
+	Users    []User      `json:"users"`
+	Landings []Landing   `json:"landings,omitempty"` // 落地机（只认对接串，落地标识相同即同一台）
+	Relays   []Relay     `json:"relays,omitempty"`   // 全部流量中转：某节点 → 某落地机
+	Rules    []SplitRule `json:"rules,omitempty"`    // 按网站分流：网站名单 → 落地机或 WARP（同一名单只能有一个去向）
+	Warp     Warp        `json:"warp"`
+}
+
+// Landing 落地机（SOCKS5）
+type Landing struct {
+	Label  string `json:"label"` // 落地标识，支持中文，如 香港
+	Server string `json:"server"`
+	Port   int    `json:"port"`
+	User   string `json:"user,omitempty"`
+	Pass   string `json:"pass,omitempty"`
+}
+
+// Relay 全部流量中转节点：和源节点共用端口，用户凭"总密钥 + 中转 id"推导出的密码区分
+type Relay struct {
+	ID      string `json:"id"`      // 源节点 id-to-落地标识，如 hy2-443-to-香港
+	Node    string `json:"node"`    // 源节点 id
+	Landing string `json:"landing"` // 落地标识
+}
+
+// SplitRule 按网站分流；Landing 为空表示走 WARP
+type SplitRule struct {
+	File    string `json:"file"` // 网站名单名，如 geosite-netflix
+	Landing string `json:"landing,omitempty"`
+}
+
+// Warp Cloudflare WARP 免费账号与模式
+type Warp struct {
+	PrivateKey string   `json:"private_key,omitempty"`
+	PeerPublic string   `json:"peer_public,omitempty"`
+	Address    []string `json:"address,omitempty"`
+	Reserved   []int    `json:"reserved,omitempty"`
+	Endpoint   string   `json:"endpoint,omitempty"` // 连接地址 host:port，空为默认
+	Global     bool     `json:"global,omitempty"`   // 全部出口流量走 WARP
 }
 
 type Server struct {
@@ -44,6 +81,7 @@ type Server struct {
 	PublicIP      string `json:"public_ip,omitempty"`       // 上次成功获取的公网 IP（取不到时兜底）
 	LatestSingBox string `json:"latest_sing_box,omitempty"` // 后台每天查到的 sing-box 最新版本
 	CheckedAt     int64  `json:"checked_at,omitempty"`      // 上次查新版本的时间
+	RulesAt       int64  `json:"rules_at,omitempty"`        // 上次检查网站名单更新的时间
 	SyncedAt      int64  `json:"synced_at,omitempty"`       // 后台上次结算流量、执行规则的时间
 	SyncErr       string `json:"sync_err,omitempty"`        // 后台上次结算失败的原因
 }
@@ -98,6 +136,33 @@ func (s *State) User(name string) *User {
 	for i := range s.Users {
 		if s.Users[i].Name == name {
 			return &s.Users[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) Landing(label string) *Landing {
+	for i := range s.Landings {
+		if s.Landings[i].Label == label {
+			return &s.Landings[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) Relay(id string) *Relay {
+	for i := range s.Relays {
+		if s.Relays[i].ID == id {
+			return &s.Relays[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) Rule(file string) *SplitRule {
+	for i := range s.Rules {
+		if s.Rules[i].File == file {
+			return &s.Rules[i]
 		}
 	}
 	return nil

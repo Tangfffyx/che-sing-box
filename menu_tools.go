@@ -197,8 +197,15 @@ func diagnostics() {
 		}
 	}
 	kv("最近同步", sync)
-	kv("节点概况", fmt.Sprintf("节点=%d | 端口跳跃=%d | 中转=0 | 用户=%d", len(s.Nodes), hops, len(s.Users)))
-	kv("扩展功能", "WARP=未开启 | Telegram=未启用")
+	kv("节点概况", fmt.Sprintf("节点=%d | 端口跳跃=%d | 中转=%d | 用户=%d", len(s.Nodes), hops, len(s.Relays)+relayRuleCount(s), len(s.Users)))
+	warp := "未开启"
+	switch {
+	case s.Warp.Ready() && s.Warp.Global:
+		warp = "全部流量"
+	case s.Warp.Ready() && len(s.Rules) > relayRuleCount(s):
+		warp = fmt.Sprintf("%d 条网站规则", len(s.Rules)-relayRuleCount(s))
+	}
+	kv("扩展功能", "WARP="+warp+" | Telegram=未启用")
 	printf("\n")
 	pause()
 }

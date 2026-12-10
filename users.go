@@ -310,6 +310,7 @@ func commitState(fn func(s *State) error) (*State, error) {
 				return err
 			}
 		}
+		cleanupRoutes(s)
 		applyRules(s, today())
 		if err := applyConfig(s); err != nil {
 			return err
