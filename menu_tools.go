@@ -205,7 +205,7 @@ func diagnostics() {
 	case s.Warp.Ready() && len(s.Rules) > relayRuleCount(s):
 		warp = fmt.Sprintf("%d 条网站规则", len(s.Rules)-relayRuleCount(s))
 	}
-	kv("扩展功能", "WARP="+warp+" | Telegram=未启用")
+	kv("扩展功能", "WARP="+warp+" | Telegram="+tgPlainStatus(s))
 	printf("\n")
 	pause()
 }

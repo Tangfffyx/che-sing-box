@@ -4,6 +4,7 @@ package main
 //   - 启动时（含开机）按清单补回 Hysteria2 端口跳跃规则
 //   - 每 3 分钟结算流量，执行到期 / 重置日 / 超流量规则（状态有变化才重新生成配置）
 //   - 每 3 分钟裁剪超过 10 MB 的日志
+//   - 启用了 TG Bot 时运行主控机 / 被控机
 //   - 每天查一次 sing-box 有没有新版本（首页显示 ↑ 提示），并检查网站名单有没有更新
 
 import (
@@ -25,6 +26,7 @@ func runDaemon() {
 			log.Printf("恢复端口跳跃规则失败：%v", err)
 		}
 	}
+	startTG()
 	daemonTick()
 	t := time.NewTicker(3 * time.Minute)
 	defer t.Stop()

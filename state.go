@@ -42,6 +42,7 @@ type State struct {
 	Relays   []Relay     `json:"relays,omitempty"`   // 全部流量中转：某节点 → 某落地机
 	Rules    []SplitRule `json:"rules,omitempty"`    // 按网站分流：网站名单 → 落地机或 WARP（同一名单只能有一个去向）
 	Warp     Warp        `json:"warp"`
+	TG       TGConfig    `json:"tg"`
 }
 
 // Landing 落地机（SOCKS5）

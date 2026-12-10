@@ -80,7 +80,7 @@ func homeMenu() {
 		case "6":
 			warpMenu()
 		case "7":
-			flashWarn("该功能将在后续测试版开放。")
+			tgMenu()
 		case "8":
 			toolsMenu()
 		case "0", "q", "Q":
@@ -106,7 +106,7 @@ func homeSummary(s *State) {
 	kv("资源概览", fmt.Sprintf("%s %s节点%s%s%d%s %s·%s %s中转%s%s%d%s %s·%s %s用户%s%s%d%s",
 		dot, cD, cNC, cC, len(s.Nodes), cNC, cD, cNC, cD, cNC, cB, len(s.Relays)+relayRuleCount(s), cNC, cD, cNC, cD, cNC, cW, len(s.Users), cNC))
 	kv("WARP分流", warpStatusText(s))
-	kv("TG Bot", cD+"○ 未启用"+cNC)
+	kv("TG Bot", tgStatusText(s))
 }
 
 // singboxStatusLine 「运行状态」一行：状态 + 版本 + 新版本提示
