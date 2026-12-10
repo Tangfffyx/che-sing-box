@@ -538,9 +538,10 @@ func clearTrafficPage(s *State, u *User) {
 
 func adjustPage(s *State, u *User) {
 	subPage(s, u, "修正流量")
+	printf("  %s在已用流量上增加或减少：5GB 表示增加 5GB，-100MB 表示减少 100MB%s\n", cY, cNC)
 	var b int64
 	for {
-		v := prompt("请输入修正流量（带单位 MB/GB/TB，可为负数，回车返回）: ")
+		v := prompt("请输入修正流量（带单位 MB/GB/TB，回车返回）: ")
 		if v == "" {
 			return
 		}
