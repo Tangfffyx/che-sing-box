@@ -131,7 +131,7 @@ func installMenu() {
 		hr(46)
 		printf("\n")
 		menuItem("1", cC, action)
-		menuItem("2", cR, "卸载 che")
+		menuItem("2", cR, "卸载 sing-box")
 		menuBack("返回")
 		printf("\n")
 		switch prompt("请选择操作（回车返回）: ") {
@@ -149,7 +149,7 @@ func installMenu() {
 
 func uninstallMenu() {
 	clearScreen()
-	title("卸载 che", 46)
+	title("卸载 sing-box", 46)
 	menuItem("1", cC, "仅卸载程序（保留配置与用户数据）")
 	menuItem("2", cR, "彻底卸载并清空全部数据")
 	menuBack("返回")
