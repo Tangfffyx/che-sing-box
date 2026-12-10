@@ -32,11 +32,11 @@ jobs:
               -ldflags "-s -w -buildid= -X main.Version=${ver}" -o "dist/che-linux-${arch}" .
           done
           ./dist/che-linux-amd64 version | grep -Fx "che ${ver}"
-          cp install.sh dist/
-          (cd dist && sha256sum che-linux-* install.sh > sha256sum.txt && cat sha256sum.txt)
+          cp che.sh dist/
+          (cd dist && sha256sum che-linux-* che.sh > sha256sum.txt && cat sha256sum.txt)
 
       - name: 发布到 Releases
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" \
             --title "$GITHUB_REF_NAME" \
-            --notes "测试版，请勿用于正式环境。安装：\`wget -qO- https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | sh\`"
+            --notes "测试版，请勿用于正式环境。安装：\`wget -qO- https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/che.sh | sh\`"

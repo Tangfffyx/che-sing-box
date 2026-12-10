@@ -1,6 +1,6 @@
 #!/bin/sh
 # che 一键安装 / 升级：判断 CPU、下载并校验 che、打开菜单
-#   wget -qO- https://github.com/Tangfffyx/che-sing-box/releases/latest/download/install.sh | sh
+#   wget -qO- https://github.com/Tangfffyx/che-sing-box/releases/latest/download/che.sh | sh
 set -e
 
 REPO="Tangfffyx/che-sing-box"
