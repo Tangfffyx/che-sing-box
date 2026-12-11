@@ -368,44 +368,57 @@ func publicIP() string {
 
 // ---------- 系统时间 ----------
 
-// checkTime 对时间敏感的协议（SS2022、mieru）安装前检查系统时间，偏差 ≥ 15 秒自动校准
-func checkTime(protoName string) {
-	var netTime time.Time
-	spin("正在校对系统时间...", func() error {
-		c := httpClient("tcp", 3*time.Second)
-		for _, u := range []string{"http://www.cloudflare.com", "http://www.google.com"} {
-			resp, err := c.Head(u)
-			if err != nil {
-				continue
-			}
-			resp.Body.Close()
-			if t, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
-				netTime = t
-				return nil
-			}
+// netTime 从网站响应头取标准时间（精确到秒）；取不到返回 false
+func netTime() (time.Time, bool) {
+	c := httpClient("tcp", 3*time.Second)
+	for _, u := range []string{"http://www.cloudflare.com", "http://www.google.com"} {
+		resp, err := c.Head(u)
+		if err != nil {
+			continue
 		}
-		return nil
-	})
-	if netTime.IsZero() {
+		resp.Body.Close()
+		if t, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func clockDrift(t time.Time) time.Duration {
+	d := time.Since(t)
+	if d < 0 {
+		d = -d
+	}
+	return d
+}
+
+// checkTime 对时间敏感的协议（SS2022、mieru）安装前检查系统时间，偏差 ≥ 15 秒自动校准；
+// 改不了系统时间（容器机）时开启 sing-box 对时
+func checkTime(protoName string) {
+	var nt time.Time
+	var ok bool
+	spin("正在校对系统时间...", func() error { nt, ok = netTime(); return nil })
+	if !ok {
 		warn("无法获取网络时间，已跳过校对，%s 对时间敏感，请确保系统时间准确。", protoName)
 		return
 	}
-	drift := time.Since(netTime)
-	if drift < 0 {
-		drift = -drift
-	}
-	sec := int(drift.Seconds())
+	sec := int(clockDrift(nt).Seconds())
 	if sec < 15 {
 		return
 	}
 	say("检测到系统时间偏差 %d 秒，正在为 %s 自动校准...", sec, protoName)
-	tv := syscall.NsecToTimeval(netTime.UnixNano())
+	tv := syscall.NsecToTimeval(nt.UnixNano())
 	if err := syscall.Settimeofday(&tv); err != nil {
+		updateState(func(s *State) error { s.Server.NTP = true; return nil })
 		warn("当前环境无权修改系统时间（偏差 %d 秒）。", sec)
-		warn("若为 LXC/OpenVZ 容器请在宿主机校准时间，否则 %s 可能无法连接。", protoName)
+		if protoName == "mieru" {
+			warn("若为 LXC/OpenVZ 容器请在宿主机校准时间，否则 %s 可能无法连接。", protoName)
+		} else {
+			say("已开启 sing-box 对时，%s 可正常使用。", protoName)
+		}
 		return
 	}
-	okf("系统时间已校准为标准时间（%s）。", netTime.In(bizTZ).Format("2006-01-02 15:04:05"))
+	okf("系统时间已校准为标准时间（%s）。", nt.In(bizTZ).Format("2006-01-02 15:04:05"))
 }
 
 // ---------- 端口占用 ----------

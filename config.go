@@ -77,7 +77,6 @@ func buildConfig(s *State) map[string]any {
 			"strategy":   strategy,
 			"optimistic": map[string]any{"enabled": true},
 		},
-		"ntp":       map[string]any{"enabled": true, "server": "time.apple.com", "server_port": 123, "interval": "30m"},
 		"inbounds":  inbounds,
 		"outbounds": outbounds,
 		"route":     route,
@@ -91,6 +90,10 @@ func buildConfig(s *State) map[string]any {
 	}
 	if len(endpoints) > 0 {
 		cfg["endpoints"] = endpoints
+	}
+	if s.Server.NTP {
+		// 只在本机时间不准时开启：sing-box 启动时要先对完时间才开始接受连接，时间服务器慢会让节点断几秒
+		cfg["ntp"] = map[string]any{"enabled": true, "server": "time.apple.com", "server_port": 123, "interval": "30m"}
 	}
 	return cfg
 }

@@ -83,6 +83,8 @@ type Server struct {
 	LatestSingBox string `json:"latest_sing_box,omitempty"` // 后台每天查到的 sing-box 最新版本
 	CheckedAt     int64  `json:"checked_at,omitempty"`      // 上次查新版本的时间
 	RulesAt       int64  `json:"rules_at,omitempty"`        // 上次检查网站名单更新的时间
+	NTP           bool   `json:"ntp,omitempty"`             // 本机时间不准：让 sing-box 开启对时
+	TimeAt        int64  `json:"time_at,omitempty"`         // 上次检查本机时间的时间
 	SyncedAt      int64  `json:"synced_at,omitempty"`       // 后台上次结算流量、执行规则的时间
 	SyncErr       string `json:"sync_err,omitempty"`        // 后台上次结算失败的原因
 }

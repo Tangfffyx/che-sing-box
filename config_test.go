@@ -96,9 +96,17 @@ func TestConfigRedLines(t *testing.T) {
 	if cfg.Route.Rules[0]["action"] != "sniff" {
 		t.Error("路由最前面应为嗅探")
 	}
-	if cfg.NTP["server"] != "time.apple.com" {
-		t.Error("NTP 应为 time.apple.com")
+	if cfg.NTP != nil {
+		t.Error("本机时间准确时不应开启对时")
 	}
+	s.Server.NTP = true
+	data, _ = renderConfig(s)
+	cfg.NTP = nil
+	json.Unmarshal(data, &cfg)
+	if cfg.NTP["server"] != "time.apple.com" {
+		t.Error("时间不准时应开启对时，服务器为 time.apple.com")
+	}
+	checkState(t, s)
 	for _, in := range cfg.Inbounds {
 		tls, _ := in["tls"].(map[string]any)
 		switch in["type"] {
