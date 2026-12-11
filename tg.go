@@ -84,7 +84,7 @@ func parseJoinString(raw string) (secret, addr string, err error) {
 
 // ---------- 上报数据 ----------
 
-// TGUser 上报给主控机的用户数据（不含管理员）
+// TGUser 上报给主控机的用户数据
 type TGUser struct {
 	Name      string `json:"name"`
 	UID       string `json:"uid"`
@@ -107,11 +107,17 @@ type TGReport struct {
 func buildReport(s *State) TGReport {
 	r := TGReport{Machine: s.TG.MachineID, Name: s.TG.MachineName, Users: []TGUser{}}
 	day := today()
+	// admin 排第一个，其余按清单顺序
+	order := []*User{}
+	if a := s.Admin(); a != nil {
+		order = append(order, a)
+	}
 	for i := range s.Users {
-		u := &s.Users[i]
-		if u.Name == adminName {
-			continue
+		if s.Users[i].Name != adminName {
+			order = append(order, &s.Users[i])
 		}
+	}
+	for _, u := range order {
 		r.Users = append(r.Users, TGUser{
 			Name: u.Name, UID: u.UID, Status: int(u.Status(day)), Used: u.Used(),
 			QuotaGB: u.QuotaGB, ResetDay: u.ResetDay, ExpireAt: u.ExpireAt, LastReset: u.LastReset,
@@ -142,7 +148,7 @@ type TGTask struct {
 func applyTask(t TGTask) error {
 	_, err := commitState(func(s *State) error {
 		u := s.User(t.User)
-		if u == nil || u.UID != t.UID || u.Name == adminName {
+		if u == nil || u.UID != t.UID {
 			return fmt.Errorf("用户 %s 已不存在", t.User)
 		}
 		switch t.Op {

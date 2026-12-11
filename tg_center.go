@@ -71,8 +71,7 @@ type tgCenter struct {
 	d          *TGData
 	wake       map[string]chan struct{}
 	want       map[string]bool // 等着马上上报的机器
-	refreshing bool
-	refreshAt  time.Time
+	busy       map[int64]bool  // 正在刷新的聊天（重复点不重复发起）
 	inputs     map[int64]*tgInput
 	confirms   map[string]*TGTask
 	client     *http.Client
@@ -110,7 +109,7 @@ func loadTGData() *TGData {
 func newTGCenter(cfg TGConfig) *tgCenter {
 	return &tgCenter{
 		cfg: cfg, d: loadTGData(),
-		wake: map[string]chan struct{}{}, want: map[string]bool{},
+		wake: map[string]chan struct{}{}, want: map[string]bool{}, busy: map[int64]bool{},
 		inputs: map[int64]*tgInput{}, confirms: map[string]*TGTask{},
 		client:     &http.Client{Timeout: 20 * time.Second},
 		longClient: &http.Client{Timeout: 40 * time.Second},
@@ -615,7 +614,7 @@ func (c *tgCenter) userPage(mid, uid, note string) (string, [][]tgBtn) {
 	}
 	c.mu.Unlock()
 	kb := [][]tgBtn{
-		{btn("续期", "rn:"+ref), btn("改流量上限", "in:quota:"+ref)},
+		{btn("一键续期", "rn:"+ref), btn("改流量上限", "in:quota:"+ref)},
 		{btn("修正流量", "in:adjust:"+ref), btn("改到期日", "in:expire:"+ref)},
 		{btn("改重置日", "in:reset:"+ref), btn("清零流量", "cf:clear:"+ref)},
 		{toggle},
@@ -644,7 +643,7 @@ func (c *tgCenter) renewPage(mid, uid string) (string, [][]tgBtn) {
 		c.mu.Unlock()
 		return c.userPage(mid, uid, "永久用户无需续期。")
 	}
-	text := "<b>续期</b> · " + esc(u.Name) + " · " + esc(r.Name) + "\n当前到期日：" + u.ExpireAt
+	text := "<b>一键续期</b> · " + esc(u.Name) + " · " + esc(r.Name) + "\n当前到期日：" + u.ExpireAt
 	if UserStatus(u.Status) == stExpired {
 		text += "\n已到期：从今天起算，并清零流量。"
 	}
@@ -802,7 +801,16 @@ func (c *tgCenter) onCallback(id string, from, chat, msg int64, data string) {
 		text, kb = c.adminHome("")
 	case "r":
 		c.answer(id, "正在刷新…")
-		go c.refresh(chat, msg)
+		c.mu.Lock()
+		var ids []string
+		for mid := range c.d.Reports {
+			ids = append(ids, mid)
+		}
+		c.mu.Unlock()
+		go c.refresh(chat, ids, func() {
+			text, kb := c.adminHome("")
+			c.show(chat, msg, text, kb)
+		})
 		return
 	case "an", "ant":
 		c.mu.Lock()
@@ -932,34 +940,29 @@ func (c *tgCenter) removeMachine(mid string) {
 	c.saveLocked()
 }
 
-// refresh 让在线机器马上上报，最多等 3 秒；正在刷新时重复点不重复发起，10 秒内刚刷新过直接显示
-func (c *tgCenter) refresh(chat, msg int64) {
+// refresh 让指定机器马上上报，最多等 3 秒再显示。
+// 同一个聊天正在刷新时重复点不重复发起；10 秒内刚报过的机器不再叫它上报。
+func (c *tgCenter) refresh(chat int64, ids []string, render func()) {
 	c.mu.Lock()
-	if c.refreshing {
+	if c.busy[chat] {
 		c.mu.Unlock()
 		return
 	}
-	if time.Since(c.refreshAt) < 10*time.Second {
-		c.mu.Unlock()
-		text, kb := c.adminHome("")
-		c.show(chat, msg, text, kb)
-		return
-	}
-	c.refreshing = true
+	c.busy[chat] = true
 	start := time.Now().Unix()
-	var ids []string
-	for id, r := range c.d.Reports {
-		if online(r, start) {
-			ids = append(ids, id)
+	var wait []string
+	for _, id := range ids {
+		if r := c.d.Reports[id]; r != nil && online(r, start) && start-r.At >= 10 {
+			wait = append(wait, id)
 			c.want[id] = true
 			c.signalLocked(id)
 		}
 	}
 	c.mu.Unlock()
-	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(3 * time.Second); len(wait) > 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		c.mu.Lock()
 		done := true
-		for _, id := range ids {
+		for _, id := range wait {
 			if r := c.d.Reports[id]; r != nil && r.At < start {
 				done = false
 			}
@@ -970,10 +973,9 @@ func (c *tgCenter) refresh(chat, msg int64) {
 		}
 	}
 	c.mu.Lock()
-	c.refreshing, c.refreshAt = false, time.Now()
+	delete(c.busy, chat)
 	c.mu.Unlock()
-	text, kb := c.adminHome("")
-	c.show(chat, msg, text, kb)
+	render()
 }
 
 // ---------- 拼车用户 ----------
@@ -1021,6 +1023,18 @@ func (c *tgCenter) onUserCallback(from, chat, msg int64, data string) {
 	var kb [][]tgBtn
 	parts := strings.Split(data, ":")
 	switch parts[0] {
+	case "uh":
+		c.mu.Lock()
+		var ids []string
+		for _, b := range c.myBindings(from) {
+			ids = append(ids, b.Machine)
+		}
+		c.mu.Unlock()
+		go c.refresh(chat, ids, func() {
+			text, kb := c.userHome(from, "")
+			c.show(chat, msg, text, kb)
+		})
+		return
 	case "us", "ust":
 		c.mu.Lock()
 		if parts[0] == "ust" {

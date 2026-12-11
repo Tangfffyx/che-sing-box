@@ -287,12 +287,26 @@ func TestTGFlow(t *testing.T) {
 	if !strings.Contains(card.Text, "▓") || !strings.Contains(card.Text, "95%") {
 		t.Errorf("用户卡片：%s", card.Text)
 	}
+	// 用户点刷新：绑定的机器马上上报后更新原页面
+	f.click(friend, card.Msg, "uh")
+	f.wait(t, "用户刷新", func(m fakeMsg) bool {
+		return m.Chat == friend && m.Method == "editMessageText" && strings.Contains(m.Text, "hann")
+	})
 	f.say(friend, link.Link) // 一次性链接：再用无效
 	f.wait(t, "链接只能用一次", func(m fakeMsg) bool { return m.Chat == friend && strings.Contains(m.Text, "无效或已过期") })
 
 	// 远程停用：确认 → 被控机执行 → 原页面更新为结果
 	f.click(admin, home.Msg, "u:m0:"+hann.UID)
 	page := f.wait(t, "用户页", func(m fakeMsg) bool { return m.Chat == admin && strings.Contains(m.Text, "重置日") })
+	if button(t, page, "rn:") == "" {
+		t.Error("应有一键续期按钮")
+	}
+	// 机器页：admin 排第一
+	f.click(admin, home.Msg, "m:m0")
+	mp := f.wait(t, "机器页", has("失联提醒"))
+	if !strings.HasPrefix(mp.Data[0], "u:m0:") || !strings.Contains(mp.Text, "🟢 admin") {
+		t.Errorf("admin 应排在第一个：%s %v", mp.Text, mp.Data)
+	}
 	f.click(admin, page.Msg, button(t, page, "cf:disable:"))
 	confirm := f.wait(t, "确认页", has("操作：停用"))
 	f.click(admin, confirm.Msg, button(t, confirm, "ok:"))

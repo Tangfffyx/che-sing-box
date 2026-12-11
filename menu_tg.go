@@ -155,7 +155,7 @@ func askKeep(label, cur, example string) (string, bool) {
 
 func askMachineName(cur string) (string, bool) {
 	for {
-		v, ok := askKeep("本机名称（支持中文）", cur, "如 香港CN2")
+		v, ok := askKeep("本机名称", cur, "如 香港CN2")
 		if !ok {
 			return "", false
 		}
