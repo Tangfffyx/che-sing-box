@@ -184,7 +184,7 @@ func diagnostics() {
 			hops++
 		}
 	}
-	kv("che 版本", "v"+Version)
+	kv("脚本版本", "v"+Version)
 	kv("sing-box", ver)
 	kv("系统环境", fmt.Sprintf("%s | %s | init=%s", osName(), archLabel(), initName()))
 	kv("服务状态", fmt.Sprintf("sing-box %s | 后台服务 %s | 配置检查: %s", state(svcSB), state(svcChe), cfg))

@@ -147,7 +147,7 @@ func applyConfig(s *State) error {
 	}
 	if len(old) > 0 {
 		os.MkdirAll(pathBackup(), 0o755)
-		os.WriteFile(pathBackup()+"/sing-box.json.bak", old, 0o600)
+		os.WriteFile(pathBackup()+"/config.json.bak", old, 0o600)
 	}
 	if err := writeFileAtomic(pathConfig(), data, 0o600); err != nil {
 		return err

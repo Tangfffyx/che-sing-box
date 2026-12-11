@@ -6,7 +6,7 @@ package main
 //   - 每 3 分钟裁剪超过 10 MB 的日志
 //   - 启用了 TG Bot 时运行主控机 / 被控机
 //   - 每天对一次本机时间：偏差超过 30 秒才让 sing-box 开启对时，恢复准确后关掉
-//   - 每天查一次 sing-box 有没有新版本（首页显示 ↑ 提示），并检查网站名单有没有更新
+//   - 每天查一次 sing-box 和脚本有没有新版本（首页显示 ↑ 有更新），并检查网站名单有没有更新
 
 import (
 	"log"
@@ -60,9 +60,16 @@ func daemonTick() {
 		checkClock(s)
 	}
 	if time.Since(time.Unix(s.Server.CheckedAt, 0)) >= 24*time.Hour {
-		if tag, err := latestTag(); err == nil {
+		sbTag, err1 := latestTag()
+		cheTag, err2 := latestTagOf(cheRepo)
+		if err1 == nil || err2 == nil {
 			updateState(func(s *State) error {
-				s.Server.LatestSingBox = strings.TrimPrefix(tag, "v")
+				if err1 == nil {
+					s.Server.LatestSingBox = strings.TrimPrefix(sbTag, "v")
+				}
+				if err2 == nil {
+					s.Server.LatestChe = strings.TrimPrefix(cheTag, "v")
+				}
 				s.Server.CheckedAt = time.Now().Unix()
 				return nil
 			})

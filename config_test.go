@@ -49,7 +49,7 @@ func checkState(t *testing.T, s *State) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := filepath.Join(cheDir, "sing-box.json")
+	p := filepath.Join(cheDir, "config.json")
 	os.WriteFile(p, data, 0o600)
 	if err := checkConfig(bin, p); err != nil {
 		t.Fatalf("sing-box check 未通过：%v\n%s", err, data)

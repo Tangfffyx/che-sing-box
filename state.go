@@ -24,7 +24,7 @@ var cheDir = "/etc/che"
 func pathState() string    { return filepath.Join(cheDir, "state.json") }
 func pathLock() string     { return filepath.Join(cheDir, "state.lock") }
 func pathBin() string      { return filepath.Join(cheDir, "bin", "sing-box") }
-func pathConfig() string   { return filepath.Join(cheDir, "sing-box.json") }
+func pathConfig() string   { return filepath.Join(cheDir, "config.json") }
 func pathCerts() string    { return filepath.Join(cheDir, "certs") }
 func pathLogs() string     { return filepath.Join(cheDir, "logs") }
 func pathSBLog() string    { return filepath.Join(cheDir, "logs", "sing-box.log") }
@@ -81,6 +81,7 @@ type Server struct {
 	APIPort       int    `json:"api_port,omitempty"`        // sing-box 流量统计接口端口（仅本机）
 	PublicIP      string `json:"public_ip,omitempty"`       // 上次成功获取的公网 IP（取不到时兜底）
 	LatestSingBox string `json:"latest_sing_box,omitempty"` // 后台每天查到的 sing-box 最新版本
+	LatestChe     string `json:"latest_che,omitempty"`      // 后台每天查到的脚本（che）最新版本
 	CheckedAt     int64  `json:"checked_at,omitempty"`      // 上次查新版本的时间
 	RulesAt       int64  `json:"rules_at,omitempty"`        // 上次检查网站名单更新的时间
 	NTP           bool   `json:"ntp,omitempty"`             // 本机时间不准：让 sing-box 开启对时

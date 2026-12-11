@@ -25,6 +25,9 @@ import (
 
 const singboxRepo = "Tangfffyx/sing-box"
 
+// oldScriptDir 旧版 sb.sh 的数据文件夹（只用来检测，不读也不改）
+const oldScriptDir = "/etc/sing-box-manager"
+
 // ---------- 版本 ----------
 
 var sbVerCache struct {
@@ -78,9 +81,12 @@ func versionNewer(a, b string) bool {
 
 // latestTag 查询旧仓库最新发布的版本标签，如 v1.14.8。
 // 优先读发布页跳转地址（不受 GitHub 接口限流），失败再查接口。
-func latestTag() (string, error) {
+func latestTag() (string, error) { return latestTagOf(singboxRepo) }
+
+// latestTagOf 查某个仓库的最新发布版本号
+func latestTagOf(repo string) (string, error) {
 	c := httpClient("tcp", 15*time.Second)
-	if resp, err := c.Get("https://github.com/" + singboxRepo + "/releases/latest"); err == nil {
+	if resp, err := c.Get("https://github.com/" + repo + "/releases/latest"); err == nil {
 		resp.Body.Close()
 		loc := resp.Header.Get("Location")
 		if i := strings.LastIndex(loc, "/tag/"); i >= 0 {
@@ -89,7 +95,7 @@ func latestTag() (string, error) {
 			}
 		}
 	}
-	resp, err := c.Get("https://api.github.com/repos/" + singboxRepo + "/releases/latest")
+	resp, err := c.Get("https://api.github.com/repos/" + repo + "/releases/latest")
 	if err != nil {
 		return "", err
 	}
@@ -285,6 +291,15 @@ func installSingBox() bool {
 		title("更新 sing-box", 46)
 	} else {
 		title("安装 sing-box", 46)
+		// 旧版 sb.sh 还在：提醒后由用户决定（数据不迁移，允许新旧并行过渡）
+		if fileExists(oldScriptDir) {
+			warn("检测到旧版 sb.sh 仍在机器上，建议先在旧脚本里彻底卸载。")
+			warn("继续安装的话两者会同时运行，端口可能冲突。")
+			if !confirmYN("是否继续安装？[y/N]: ") {
+				return false
+			}
+			printf("\n")
+		}
 	}
 	step(1, 4, "准备环境与检查版本")
 	arch, err := archName()

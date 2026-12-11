@@ -44,11 +44,11 @@ func homeMenu() {
 		hr(56)
 
 		installLabel, badge := "安装与卸载", ""
-		if cur := singboxVersion(); cur != "" {
+		if singboxVersion() != "" {
 			installLabel = "更新与卸载"
-			if l := s.Server.LatestSingBox; l != "" && versionNewer(l, cur) {
-				badge = "   " + cY + "↑ v" + l + cNC
-			}
+		}
+		if sbNewer(s) != "" || cheNewer(s) != "" {
+			badge = "   " + cY + "↑ 有更新" + cNC
 		}
 		printf("\n")
 		printf("  %s1.%s %s%s%s%s\n", cC, cNC, cTxt, installLabel, cNC, badge)
@@ -136,18 +136,31 @@ func installMenu() {
 		}
 		title(pageTitle, 46)
 		hr(46)
-		kv("che 版本", cC+"v"+Version+cNC)
+		ver := cC + "v" + Version + cNC
+		if l := cheNewer(s); l != "" {
+			ver += "  " + cY + "↑ 有新版 v" + l + cNC
+		}
+		kv("脚本版本", ver)
 		singboxStatusLine(s)
 		hr(46)
 		printf("\n")
-		menuItem("1", cC, action)
-		menuItem("2", cR, "卸载 sing-box")
+		newBadge := func(v string) string {
+			if v == "" {
+				return ""
+			}
+			return "   " + cY + "↑ v" + v + cNC
+		}
+		printf("  %s1.%s %s%s%s%s\n", cC, cNC, cTxt, action, cNC, newBadge(sbNewer(s)))
+		printf("  %s2.%s %s更新脚本%s%s\n", cC, cNC, cTxt, cNC, newBadge(cheNewer(s)))
+		menuItem("3", cR, "卸载 sing-box")
 		menuBack("返回")
 		printf("\n")
 		switch prompt("请选择操作（回车返回）: ") {
 		case "1":
 			installSingBox()
 		case "2":
+			updateScript()
+		case "3":
 			uninstallMenu()
 		case "", "0", "q", "Q":
 			return
@@ -155,6 +168,22 @@ func installMenu() {
 			flashWarn("无效输入")
 		}
 	}
+}
+
+// sbNewer sing-box 有新版本时返回新版本号
+func sbNewer(s *State) string {
+	if cur := singboxVersion(); cur != "" && s.Server.LatestSingBox != "" && versionNewer(s.Server.LatestSingBox, cur) {
+		return s.Server.LatestSingBox
+	}
+	return ""
+}
+
+// cheNewer 脚本有新版本时返回新版本号（自己编译的开发版不提示）
+func cheNewer(s *State) string {
+	if Version != "dev" && s.Server.LatestChe != "" && versionNewer(s.Server.LatestChe, Version) {
+		return s.Server.LatestChe
+	}
+	return ""
 }
 
 func uninstallMenu() {
