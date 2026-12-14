@@ -42,7 +42,7 @@ jobs:
 
       - name: 真机测试（root + systemd：安装 sing-box、装节点、端口跳跃、热重载、彻底卸载）
         run: |
-          go build -o che .
+          go build -o che ./src
           sudo install -m 755 che /usr/local/bin/che
-          go test -c -o che.test .
+          go test -c -o che.test ./src
           sudo -E CHE_TEST_SYSTEM=1 CHE_TEST_NFT=1 ./che.test -test.run 'TestSystemInstall|TestFirewallHop' -test.v -test.count=1
