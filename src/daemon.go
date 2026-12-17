@@ -2,8 +2,8 @@ package main
 
 // che 后台服务（che daemon）：
 //   - 启动时（含开机）按清单补回 Hysteria2 端口跳跃规则
-//   - 每 3 分钟结算流量，执行到期 / 重置日 / 超流量规则（状态有变化才重新生成配置）
-//   - 每 3 分钟裁剪超过 10 MB 的日志
+//   - 每 1 分钟结算流量，执行到期 / 重置日 / 超流量规则（状态有变化才重新生成配置）
+//   - 每 1 分钟裁剪超过 10 MB 的日志；缺失的网站名单每 3 分钟补下载一次
 //   - 启用了 TG Bot 时运行主控机 / 被控机
 //   - 每天对一次本机时间：偏差超过 30 秒才让 sing-box 开启对时，恢复准确后关掉
 //   - 每天查一次 sing-box 和脚本有没有新版本（首页显示 ↑ 有更新），并检查网站名单有没有更新
@@ -28,18 +28,21 @@ func runDaemon() {
 		}
 	}
 	startTG()
-	daemonTick()
-	t := time.NewTicker(3 * time.Minute)
+	daemonTick(true)
+	// 每 1 分钟结算一次：超流量停用最多慢 1 分钟
+	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	for range t.C {
-		daemonTick()
+	for n := 1; ; n++ {
+		<-t.C
+		daemonTick(n%3 == 0)
 	}
 }
 
-func daemonTick() {
+// daemonTick 后台每轮的工作；fetch 为 true 时顺带补下载缺失的网站名单（连不上 GitHub 时不至于每分钟都去试）
+func daemonTick(fetch bool) {
 	trimLog(pathSBLog())
 	if stateExists() && fileExists(pathBin()) {
-		if s, err := loadState(); err == nil {
+		if s, err := loadState(); err == nil && fetch {
 			fetchMissingRules(s)
 		}
 		now := time.Now().Unix()
