@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 	qrcode "github.com/skip2/go-qrcode"
@@ -114,14 +115,76 @@ func menuItem(num, color, text string) {
 func menuBack(text string) { printf("  %s0. %s%s\n", cD, text, cNC) }
 
 // prompt 打印提示并读取一行（去掉首尾空白）。输入流结束时直接退出，避免菜单死循环。
+// 在终端里由 che 自己处理输入：删除键按「字」删、按显示宽度擦除，删到开头就停住，不会擦掉提示语。
 func prompt(msg string) string {
 	printf("  %s", msg)
+	if isTTY() {
+		fd := int(os.Stdin.Fd())
+		if st, err := term.MakeRaw(fd); err == nil {
+			line, ok := editLine(stdin, out)
+			term.Restore(fd, st)
+			if !ok {
+				os.Exit(130) // Ctrl+C / Ctrl+D：和原来一样直接退出
+			}
+			return strings.TrimSpace(line)
+		}
+	}
 	line, err := stdin.ReadString('\n')
 	if err != nil && line == "" {
 		printf("\n")
 		os.Exit(0)
 	}
 	return strings.TrimSpace(line)
+}
+
+// editLine 在原始模式下读一行：回车结束；删除键删一个完整的字；Ctrl+U 清空；方向键等忽略。
+// Ctrl+C、Ctrl+D 或输入结束时返回 ok=false。
+func editLine(r *bufio.Reader, w io.Writer) (string, bool) {
+	var buf []rune
+	erase := func(n int) {
+		if n > 0 {
+			fmt.Fprint(w, strings.Repeat("\b", n)+strings.Repeat(" ", n)+strings.Repeat("\b", n))
+		}
+	}
+	for {
+		c, size, err := r.ReadRune()
+		if err != nil {
+			fmt.Fprint(w, "\r\n")
+			return string(buf), false
+		}
+		switch {
+		case c == '\r' || c == '\n':
+			fmt.Fprint(w, "\r\n")
+			return string(buf), true
+		case c == 3 || (c == 4 && len(buf) == 0):
+			fmt.Fprint(w, "\r\n")
+			return "", false
+		case c == 127 || c == 8:
+			if len(buf) > 0 {
+				erase(runewidth.RuneWidth(buf[len(buf)-1]))
+				buf = buf[:len(buf)-1]
+			}
+		case c == 21:
+			for len(buf) > 0 {
+				erase(runewidth.RuneWidth(buf[len(buf)-1]))
+				buf = buf[:len(buf)-1]
+			}
+		case c == 27: // 方向键等控制序列：整段吃掉
+			if n, err := r.ReadByte(); err == nil && (n == '[' || n == 'O') {
+				for {
+					b, err := r.ReadByte()
+					if err != nil || (b >= 0x40 && b <= 0x7e) {
+						break
+					}
+				}
+			}
+		case c < 32 || c == utf8.RuneError && size == 1:
+			// 其他控制字符、无效字节：忽略
+		default:
+			buf = append(buf, c)
+			fmt.Fprint(w, string(c))
+		}
+	}
 }
 
 // pause 按任意键继续

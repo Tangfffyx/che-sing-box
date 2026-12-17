@@ -124,12 +124,18 @@ func relayMenu() {
 			printf("  %s全部流量中转：%s暂无规则\n", cD, cNC)
 		} else {
 			printf("  %s全部流量中转：%s\n", cD, cNC)
+			// 节点名、箭头、落地机、IP 各列对齐
+			w1, w2 := 0, 0
+			for _, r := range s.Relays {
+				w1 = max(w1, displayWidth(r.ID))
+				w2 = max(w2, displayWidth("落地机 "+r.Landing))
+			}
 			for _, r := range s.Relays {
 				addr := ""
 				if l := s.Landing(r.Landing); l != nil {
 					addr = cD + "（" + landingAddr(l) + "）" + cNC
 				}
-				printf("    %s%s%s → %s落地机 %s%s%s\n", cTxt, r.ID, cNC, cB, r.Landing, cNC, addr)
+				printf("    %s → %s%s\n", pad(cTxt+r.ID+cNC, w1+2), pad(cB+"落地机 "+r.Landing+cNC, w2+2), addr)
 			}
 		}
 		ruleOverview(s)

@@ -128,9 +128,22 @@ func TestRouteConfig(t *testing.T) {
 			}
 		}
 	}
-	want := "hy2-443,joe@hy2-443,amy@hy2-443,hy2-443-to-香港,hann@hy2-443-to-香港,joe@hy2-443-to-香港"
+	// 账号名里的中文落地标识换成固定的字母数字，同一标识永远一样
+	rid := asciiNodeID("hy2-443-to-香港")
+	if !strings.HasPrefix(rid, "hy2-443-to-") || len(rid) != len("hy2-443-to-")+6 || rid != asciiNodeID("hy2-443-to-香港") || asciiNodeID("hy2-443-to-sg") != "hy2-443-to-sg" {
+		t.Errorf("账号名转换不对：%s", rid)
+	}
+	want := "hy2-443,joe@hy2-443,amy@hy2-443," + rid + ",hann@" + rid + ",joe@" + rid
 	if got := strings.Join(hy2Users, ","); got != want {
 		t.Errorf("hy2 账号：%s", got)
+	}
+	// 客户端里的节点名仍显示中文；mieru 发送的用户名不含中文
+	mn := Node{ID: "mieru-8080", Proto: "mieru", Port: 8080, Salt: "d"}
+	e := buildExport(&mn, credForID(s.User("hann"), &mn, "mieru-8080-to-香港"), "1.2.3.4")
+	mid := asciiNodeID("mieru-8080-to-香港")
+	if e.Name != "hann@mieru-8080-to-香港" || !strings.Contains(e.QX, "username=hann@"+mid+",") || !strings.Contains(e.QX, "tag=hann@mieru-8080-to-香港") ||
+		!strings.Contains(e.Clash, `username: "hann@`+mid+`"`) || !strings.HasPrefix(e.Link, "mierus://hann%40"+mid+":") {
+		t.Errorf("mieru 中转导出：%+v", e)
 	}
 	if c1, c2 := credFor(s.Admin(), s.Node("hy2-443")), credForID(s.Admin(), s.Node("hy2-443"), "hy2-443-to-香港"); c1.Password == c2.Password {
 		t.Error("中转节点密码应和源节点不同")

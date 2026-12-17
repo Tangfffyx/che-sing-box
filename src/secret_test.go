@@ -21,7 +21,12 @@ func TestDeriveLocked(t *testing.T) {
 	got := map[string]Cred{}
 	for _, c := range cases {
 		n := Node{ID: c.id, Proto: c.proto, Salt: c.salt}
-		got[c.id] = credFor(&fixedUser, &n)
+		cr := credFor(&fixedUser, &n)
+		if cr.Display != cr.Name {
+			t.Errorf("%s 不含中文时显示名应和账号名一致：%#v", c.id, cr)
+		}
+		cr.Display = "" // 固定结果只锁账号名和密码
+		got[c.id] = cr
 	}
 	if len(lockedVectors) != len(cases) {
 		t.Fatal("固定结果条数不对")

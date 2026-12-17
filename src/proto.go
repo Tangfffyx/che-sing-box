@@ -182,7 +182,10 @@ func hostForURI(ip string) string {
 
 func buildExport(n *Node, c Cred, ip string) Export {
 	host := hostForURI(ip)
-	name := c.Name
+	name := c.Display // 客户端里显示的节点名（可含中文）；mieru、SOCKS 发送的用户名用 c.Name
+	if name == "" {
+		name = c.Name
+	}
 	p := n.Port
 	e := Export{Name: name}
 	switch n.Proto {
@@ -250,12 +253,12 @@ func buildExport(n *Node, c Cred, ip string) Export {
 		e.Clash = fmt.Sprintf(`- {name: "%s", type: tuic, server: "%s", port: %d, uuid: "%s", password: "%s", alpn: [h3], disable-sni: false, reduce-rtt: false, udp-relay-mode: native, congestion-controller: bbr, skip-cert-verify: true, sni: "%s"}`,
 			name, ip, p, c.UUID, c.Password, n.SNI)
 	case "mieru":
-		e.Link = fmt.Sprintf("mierus://%s:%s@%s?profile=%s&port=%d&protocol=TCP", uriEncode(name), uriEncode(c.Password), host, uriEncode(name), p)
-		e.Clash = fmt.Sprintf(`- {name: "%s", type: mieru, server: "%s", port: %d, transport: TCP, udp: true, username: "%s", password: "%s"}`, name, ip, p, name, c.Password)
-		e.QX = fmt.Sprintf("mieru=%s:%d, username=%s, password=%s, fast-open=false, udp-relay=true, udp-over-tcp=true, tag=%s", host, p, name, c.Password, name)
+		e.Link = fmt.Sprintf("mierus://%s:%s@%s?profile=%s&port=%d&protocol=TCP", uriEncode(c.Name), uriEncode(c.Password), host, uriEncode(name), p)
+		e.Clash = fmt.Sprintf(`- {name: "%s", type: mieru, server: "%s", port: %d, transport: TCP, udp: true, username: "%s", password: "%s"}`, name, ip, p, c.Name, c.Password)
+		e.QX = fmt.Sprintf("mieru=%s:%d, username=%s, password=%s, fast-open=false, udp-relay=true, udp-over-tcp=true, tag=%s", host, p, c.Name, c.Password, name)
 	case "socks":
 		e.IsSocks = true
-		e.Link = fmt.Sprintf("socks5://%s:%s@%s:%d", uriEncode(name), uriEncode(c.Password), host, p)
+		e.Link = fmt.Sprintf("socks5://%s:%s@%s:%d", uriEncode(c.Name), uriEncode(c.Password), host, p)
 	}
 	return e
 }

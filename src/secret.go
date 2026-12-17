@@ -8,7 +8,9 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"strings"
 )
 
 const deriveVersion = "che-v1"
@@ -43,7 +45,8 @@ func bytesToAlnum(b []byte) string {
 
 // Cred 是某个用户在某个节点上的凭据
 type Cred struct {
-	Name     string // sing-box 里的账号名：管理员就是节点 id，其他用户为 用户名@节点id
+	Name     string // sing-box 里的账号名：管理员就是节点 id，其他用户为 用户名@节点id（中文落地标识已换成字母数字）
+	Display  string // 客户端里显示的节点名，可含中文
 	UUID     string // vless-reality、tuic
 	Password string // anytls、trojan、hysteria2、tuic、mieru、socks；shadowsocks 为 base64 16 字节
 }
@@ -57,10 +60,26 @@ func accountName(user, nodeID string) string {
 
 func credFor(u *User, n *Node) Cred { return credForID(u, n, n.ID) }
 
+// asciiNodeID 中转节点 id 里的中文落地标识换成固定的一串字母数字（如 mieru-8080-to-3f9a1c），
+// 用作 sing-box 里的账号名：mieru、SOCKS 会把它当用户名发给服务器，不宜带中文。节点名仍显示中文。
+func asciiNodeID(id string) string {
+	for i := 0; i < len(id); i++ {
+		if id[i] >= 0x80 {
+			node, label, ok := strings.Cut(id, "-to-")
+			if !ok {
+				break
+			}
+			h := sha256.Sum256([]byte(label))
+			return node + "-to-" + hex.EncodeToString(h[:3])
+		}
+	}
+	return id
+}
+
 // credForID 中转节点和源节点共用节点参数（协议、暗码），但用中转 id 推导，密码自然不同
 func credForID(u *User, n *Node, id string) Cred {
 	raw := deriveRaw(u.Key, id, n.Salt)
-	c := Cred{Name: accountName(u.Name, id)}
+	c := Cred{Name: accountName(u.Name, asciiNodeID(id)), Display: accountName(u.Name, id)}
 	switch n.Proto {
 	case "vless-reality":
 		c.UUID = bytesToUUID(raw[:16])
