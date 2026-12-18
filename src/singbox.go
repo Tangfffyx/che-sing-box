@@ -332,7 +332,7 @@ func installSingBox() bool {
 		printf("\n")
 		if !versionNewer(latest, cur) {
 			if svcActive(svcSB) && svcActive(svcChe) {
-				printf("  %s\n", ensureBBR())
+				printf("  %s\n", ensureNetTune())
 				okf("当前已是最新版本，无需更新。")
 				pause()
 				return true
@@ -346,7 +346,7 @@ func installSingBox() bool {
 				pause()
 				return false
 			}
-			printf("  %s\n", ensureBBR())
+			printf("  %s\n", ensureNetTune())
 			okf("服务已恢复运行。")
 			pause()
 			return true
@@ -424,7 +424,7 @@ func installSingBox() bool {
 		pause()
 		return false
 	}
-	printf("  %s\n", ensureBBR())
+	printf("  %s\n", ensureNetTune())
 	printf("\n")
 	okf("sing-box %s 安装完成，输入 che 可随时打开面板。", latest)
 	s, _ := loadState()
@@ -530,7 +530,7 @@ func uninstallAll(keepData bool) {
 	os.RemoveAll(pathDownload())
 	os.Remove(cheBinPath)
 	if !keepData {
-		os.Remove(bbrConf)
+		os.Remove(netTuneConf)
 		os.RemoveAll(cheDir)
 	}
 }

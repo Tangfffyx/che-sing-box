@@ -39,6 +39,19 @@ func TestSystemInstall(t *testing.T) {
 	if !svcActive(svcSB) || !svcActive(svcChe) {
 		t.Fatal("服务没有运行")
 	}
+	// 网络优化：BBR、TCP Fast Open、TCP 缓冲区上限 32 MB，并写进系统配置
+	sysVal := func(k string) string {
+		b, _ := os.ReadFile("/proc/sys/" + strings.ReplaceAll(k, ".", "/"))
+		return strings.Join(strings.Fields(string(b)), " ")
+	}
+	if sysVal("net.ipv4.tcp_congestion_control") != "bbr" || sysVal("net.ipv4.tcp_fastopen") != "3" ||
+		!strings.HasSuffix(sysVal("net.ipv4.tcp_wmem"), " 33554432") || !strings.HasSuffix(sysVal("net.ipv4.tcp_rmem"), " 33554432") {
+		t.Errorf("网络优化没有生效：cc=%s tfo=%s wmem=%s rmem=%s", sysVal("net.ipv4.tcp_congestion_control"),
+			sysVal("net.ipv4.tcp_fastopen"), sysVal("net.ipv4.tcp_wmem"), sysVal("net.ipv4.tcp_rmem"))
+	}
+	if b, _ := os.ReadFile(netTuneConf); !strings.Contains(string(b), "net.ipv4.tcp_fastopen=3") {
+		t.Errorf("网络优化没有写进系统配置：%s", b)
+	}
 	s, _ := loadState()
 	if len(s.Nodes) != 8 {
 		t.Fatalf("应有 8 个节点，实际 %d", len(s.Nodes))

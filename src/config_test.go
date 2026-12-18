@@ -80,7 +80,7 @@ func TestConfigRedLines(t *testing.T) {
 	s := testState(t)
 	data, _ := renderConfig(s)
 	text := string(data)
-	for _, bad := range []string{"up_mbps", "down_mbps", "max_time_difference", "tcp_fast_open", "kernel_tx", "kernel_rx", "zero_rtt"} {
+	for _, bad := range []string{"up_mbps", "down_mbps", "max_time_difference", "kernel_tx", "kernel_rx", "zero_rtt"} {
 		if strings.Contains(text, bad) {
 			t.Errorf("配置里不应出现 %s", bad)
 		}
@@ -108,6 +108,11 @@ func TestConfigRedLines(t *testing.T) {
 	}
 	checkState(t, s)
 	for _, in := range cfg.Inbounds {
+		// TCP 协议开 TCP Fast Open，Hysteria2、TUIC 走 UDP 不写
+		udp := in["type"] == "hysteria2" || in["type"] == "tuic"
+		if tfo, _ := in["tcp_fast_open"].(bool); tfo == udp {
+			t.Errorf("%s 的 tcp_fast_open 不对：%v", in["type"], in["tcp_fast_open"])
+		}
 		tls, _ := in["tls"].(map[string]any)
 		switch in["type"] {
 		case "anytls", "trojan":

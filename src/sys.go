@@ -22,10 +22,10 @@ import (
 )
 
 const (
-	cheBinPath = "/usr/local/bin/che"
-	svcSB      = "che-sing-box"
-	svcChe     = "che"
-	bbrConf    = "/etc/sysctl.d/99-che-bbr.conf"
+	cheBinPath  = "/usr/local/bin/che"
+	svcSB       = "che-sing-box"
+	svcChe      = "che"
+	netTuneConf = "/etc/sysctl.d/99-che-bbr.conf" // 网络优化（BBR、TFO、缓冲区），沿用原文件名
 )
 
 // ---------- 服务管理 ----------
@@ -267,21 +267,64 @@ func reloadSingBox(forceRestart bool) error {
 
 // ---------- BBR ----------
 
-// ensureBBR 检查并开启 BBR + fq，返回给用户看的一行状态
-func ensureBBR() string {
-	cc, _ := os.ReadFile("/proc/sys/net/ipv4/tcp_congestion_control")
-	qd, _ := os.ReadFile("/proc/sys/net/core/default_qdisc")
-	if strings.TrimSpace(string(cc)) == "bbr" && strings.TrimSpace(string(qd)) == "fq" {
-		return cG + "✓" + cNC + " BBR 加速：已开启"
+// ensureNetTune 网络优化：BBR + fq、TCP Fast Open、TCP 缓冲区上限 32 MB（只升不降）。
+// 安装 / 更新 sing-box 时和后台服务启动时调用；已达标就什么都不改。返回给用户看的一行状态。
+func ensureNetTune() string {
+	const bufMax = 32 << 20
+	read := func(k string) string {
+		b, _ := os.ReadFile("/proc/sys/" + strings.ReplaceAll(k, ".", "/"))
+		return strings.Join(strings.Fields(string(b)), " ")
 	}
-	e1 := os.WriteFile("/proc/sys/net/core/default_qdisc", []byte("fq"), 0o644)
-	e2 := os.WriteFile("/proc/sys/net/ipv4/tcp_congestion_control", []byte("bbr"), 0o644)
-	if e1 != nil || e2 != nil {
-		return cD + "• BBR 加速：本机不允许修改系统内核参数（常见于容器机），已跳过" + cNC
+	set := func(k, v string) bool {
+		if read(k) == v {
+			return true
+		}
+		return os.WriteFile("/proc/sys/"+strings.ReplaceAll(k, ".", "/"), []byte(v), 0o644) == nil
 	}
-	os.MkdirAll(filepath.Dir(bbrConf), 0o755)
-	os.WriteFile(bbrConf, []byte("# 由 che 写入，卸载 che 时删除\nnet.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n"), 0o644)
-	return cG + "✓" + cNC + " BBR 加速：已开启"
+	var done []string
+	var lines []string
+	keep := func(name string, kv ...string) {
+		for i := 0; i < len(kv); i += 2 {
+			if !set(kv[i], kv[i+1]) {
+				return
+			}
+		}
+		done = append(done, name)
+		for i := 0; i < len(kv); i += 2 {
+			lines = append(lines, kv[i]+"="+kv[i+1])
+		}
+	}
+	keep("BBR", "net.core.default_qdisc", "fq", "net.ipv4.tcp_congestion_control", "bbr")
+	if n, err := strconv.Atoi(read("net.ipv4.tcp_fastopen")); err == nil {
+		keep("TCP Fast Open", "net.ipv4.tcp_fastopen", strconv.Itoa(n|3)) // 3 = 本机连出和别人连进来都允许
+	}
+	// 缓冲区：只把上限调到 32 MB，厂商已经调得更大的不动；最小值、默认值保持原样
+	bufOK := true
+	var bufKV []string
+	for _, k := range []string{"net.ipv4.tcp_wmem", "net.ipv4.tcp_rmem"} {
+		f := strings.Fields(read(k))
+		if len(f) != 3 {
+			bufOK = false
+			break
+		}
+		if m, err := strconv.Atoi(f[2]); err == nil && m < bufMax {
+			f[2] = strconv.Itoa(bufMax)
+		}
+		bufKV = append(bufKV, k, strings.Join(f, " "))
+	}
+	if bufOK {
+		keep("TCP 缓冲区 32 MB", bufKV...)
+	}
+	if len(done) == 0 {
+		return cD + "• 网络优化：本机不允许修改系统内核参数（常见于容器机），已跳过" + cNC
+	}
+	// 写进系统配置，重启机器也不丢（内容没变就不重写）
+	conf := "# 由 che 写入，卸载 che 时删除\n" + strings.Join(lines, "\n") + "\n"
+	if old, _ := os.ReadFile(netTuneConf); string(old) != conf {
+		os.MkdirAll(filepath.Dir(netTuneConf), 0o755)
+		os.WriteFile(netTuneConf, []byte(conf), 0o644)
+	}
+	return cG + "✓" + cNC + " 网络优化：" + strings.Join(done, "、") + " 已开启"
 }
 
 // ---------- 网络 ----------

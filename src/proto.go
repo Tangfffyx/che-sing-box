@@ -1,7 +1,8 @@
 package main
 
 // 8 个协议的定义：入站怎么生成、3 种导出格式怎么生成。每个协议只在这里写一处。
-// 参数和导出格式与旧脚本 sb.sh v8.0.5 逐字对齐（产品红线见需求书第四、五节）。
+// 参数和导出格式以旧脚本 sb.sh v8.0.5 为基础（产品红线见需求书第四、五节）；
+// 之后的改动：TCP 协议开启 TCP Fast Open（2026-12-18）。
 
 import (
 	"encoding/base64"
@@ -40,6 +41,12 @@ var protos = []Proto{
 
 const ssMethod = "2022-blake3-aes-128-gcm"
 
+// protoTCP 走 TCP 的协议（开 TCP Fast Open）；Hysteria2、TUIC 走 UDP，不涉及
+func protoTCP(name string) bool {
+	p := protoByName(name)
+	return p != nil && p.Layers[0] == "tcp"
+}
+
 func protoByName(name string) *Proto {
 	for i := range protos {
 		if protos[i].Name == name {
@@ -74,6 +81,9 @@ func buildInbound(n *Node, creds []Cred) map[string]any {
 		"tag":         n.ID,
 		"listen":      "::",
 		"listen_port": n.Port,
+	}
+	if protoTCP(n.Proto) {
+		in["tcp_fast_open"] = true
 	}
 	var list []map[string]any
 	for _, c := range creds {
@@ -195,24 +205,24 @@ func buildExport(n *Node, c Cred, ip string) Export {
 			c.UUID, host, p, uriEncode(flow), uriEncode(n.SNI), uriEncode(n.RealityPublic), uriEncode(n.ShortID), uriEncode(name))
 		e.Clash = fmt.Sprintf(`- {name: "%s", type: vless, server: "%s", port: %d, uuid: "%s", network: tcp, udp: true, tls: true, flow: %s, servername: "%s", reality-opts: {public-key: "%s", short-id: "%s"}, client-fingerprint: chrome}`,
 			name, ip, p, c.UUID, flow, n.SNI, n.RealityPublic, n.ShortID)
-		e.QX = fmt.Sprintf("vless=%s:%d, method=none, password=%s, obfs=over-tls, obfs-host=%s, reality-base64-pubkey=%s, reality-hex-shortid=%s, vless-flow=%s, udp-relay=true, tag=%s",
+		e.QX = fmt.Sprintf("vless=%s:%d, method=none, password=%s, obfs=over-tls, obfs-host=%s, reality-base64-pubkey=%s, reality-hex-shortid=%s, vless-flow=%s, fast-open=true, udp-relay=true, tag=%s",
 			host, p, c.UUID, n.SNI, n.RealityPublic, n.ShortID, flow, name)
 	case "anytls":
 		// 密码不做 URL 编码：AnyTLS 客户端不会解码 userinfo；密码只含字母数字
 		e.Link = fmt.Sprintf("anytls://%s@%s:%d?sni=%s&fp=chrome&insecure=1#%s", c.Password, host, p, uriEncode(n.SNI), uriEncode(name))
 		e.Clash = fmt.Sprintf(`- {name: "%s", type: anytls, server: "%s", port: %d, password: "%s", client-fingerprint: chrome, udp: true, sni: "%s", skip-cert-verify: true}`,
 			name, ip, p, c.Password, n.SNI)
-		e.QX = fmt.Sprintf("anytls=%s:%d, password=%s, over-tls=true, tls-host=%s, tls-verification=false, udp-relay=true, tag=%s", host, p, c.Password, n.SNI, name)
+		e.QX = fmt.Sprintf("anytls=%s:%d, password=%s, over-tls=true, tls-host=%s, tls-verification=false, fast-open=true, udp-relay=true, tag=%s", host, p, c.Password, n.SNI, name)
 	case "shadowsocks":
 		pw := n.SSKey + ":" + c.Password
 		e.Link = fmt.Sprintf("ss://%s@%s:%d#%s", base64.StdEncoding.EncodeToString([]byte(ssMethod+":"+pw)), host, p, uriEncode(name))
 		e.Clash = fmt.Sprintf(`- {name: "%s", type: ss, server: "%s", port: %d, cipher: %s, password: "%s", udp: true}`, name, ip, p, ssMethod, pw)
-		e.QX = fmt.Sprintf("shadowsocks=%s:%d, method=%s, password=%s, udp-relay=true, tag=%s", host, p, ssMethod, pw, name)
+		e.QX = fmt.Sprintf("shadowsocks=%s:%d, method=%s, password=%s, fast-open=true, udp-relay=true, tag=%s", host, p, ssMethod, pw, name)
 	case "trojan":
 		e.Link = fmt.Sprintf("trojan://%s@%s:%d?security=tls&sni=%s&allowInsecure=1#%s", uriEncode(c.Password), host, p, uriEncode(n.SNI), uriEncode(name))
 		e.Clash = fmt.Sprintf(`- {name: "%s", type: trojan, server: "%s", port: %d, password: "%s", client-fingerprint: chrome, udp: true, sni: "%s", skip-cert-verify: true}`,
 			name, ip, p, c.Password, n.SNI)
-		e.QX = fmt.Sprintf("trojan=%s:%d, password=%s, over-tls=true, tls-host=%s, tls-verification=false, fast-open=false, udp-relay=true, tag=%s", host, p, c.Password, n.SNI, name)
+		e.QX = fmt.Sprintf("trojan=%s:%d, password=%s, over-tls=true, tls-host=%s, tls-verification=false, fast-open=true, udp-relay=true, tag=%s", host, p, c.Password, n.SNI, name)
 	case "hysteria2":
 		hop := ""
 		if n.HopStart > 0 {
@@ -255,10 +265,14 @@ func buildExport(n *Node, c Cred, ip string) Export {
 	case "mieru":
 		e.Link = fmt.Sprintf("mierus://%s:%s@%s?profile=%s&port=%d&protocol=TCP", uriEncode(c.Name), uriEncode(c.Password), host, uriEncode(name), p)
 		e.Clash = fmt.Sprintf(`- {name: "%s", type: mieru, server: "%s", port: %d, transport: TCP, udp: true, username: "%s", password: "%s"}`, name, ip, p, c.Name, c.Password)
-		e.QX = fmt.Sprintf("mieru=%s:%d, username=%s, password=%s, fast-open=false, udp-relay=true, udp-over-tcp=true, tag=%s", host, p, c.Name, c.Password, name)
+		e.QX = fmt.Sprintf("mieru=%s:%d, username=%s, password=%s, fast-open=true, udp-relay=true, udp-over-tcp=true, tag=%s", host, p, c.Name, c.Password, name)
 	case "socks":
 		e.IsSocks = true
 		e.Link = fmt.Sprintf("socks5://%s:%s@%s:%d", uriEncode(c.Name), uriEncode(c.Password), host, p)
+	}
+	// Clash：TCP 协议加上 tfo: true（TCP Fast Open）
+	if protoTCP(n.Proto) && strings.HasSuffix(e.Clash, "}") {
+		e.Clash = strings.TrimSuffix(e.Clash, "}") + ", tfo: true}"
 	}
 	return e
 }
