@@ -6,7 +6,7 @@ sing-box 多用户拼车管理脚本。
 wget -qO- https://github.com/Tangfffyx/che-sing-box/releases/latest/download/che.sh | sh
 ```
 
-装好后输入 `che` 打开菜单。
+装好后输入 `che` 打开菜单。国内机器访问 GitHub 慢时，安装过程中会提示填写 GitHub 加速地址，也可以之后在「系统工具 → 下载加速」里设置。
 
 ## 多用户拼车
 

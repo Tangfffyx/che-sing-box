@@ -59,13 +59,13 @@ func updateScript() {
 	defer os.RemoveAll(dl)
 	file := "che-linux-" + arch
 	base := "https://github.com/" + cheRepo + "/releases/download/" + tag + "/"
-	if downloadFile(base+file, filepath.Join(dl, file), "下载脚本") != nil {
+	if downloadGitHub(base+file, filepath.Join(dl, file), "下载脚本") != nil {
 		pause()
 		return
 	}
 	sumFile := filepath.Join(dl, "sha256sum.txt")
 	if err := downloadOnce(base+"sha256sum.txt", sumFile, "下载校验文件"); err != nil {
-		errf("校验文件下载失败，已取消更新，请稍后重试。")
+		errf(checksumFailMsg)
 		techDetail("%v", err)
 		pause()
 		return

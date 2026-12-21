@@ -140,7 +140,13 @@ type progressWriter struct{ n int64 }
 
 func (p *progressWriter) Write(b []byte) (int, error) { p.n += int64(len(b)); return len(b), nil }
 
-func downloadOnce(url, dst, label string) error {
+func downloadOnce(url, dst, label string) error { return downloadOnceLimit(url, dst, label, 0) }
+
+// errTooSlow 超过限定时间还没下完
+var errTooSlow = errors.New("下载太慢")
+
+// downloadOnceLimit 下载一次；limit 大于 0 时，超过这个时间还没下完就停止并返回 errTooSlow
+func downloadOnceLimit(url, dst, label string, limit time.Duration) error {
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 20 * time.Second}}
 	resp, err := client.Get(url)
 	if err != nil {
@@ -181,6 +187,12 @@ func downloadOnce(url, dst, label string) error {
 			printf("  %s✓%s %s 完成 %s(%s，%ds)%s\n", cG, cNC, label, cD, formatBytes(pw.n), int(time.Since(start).Seconds()), cNC)
 			return nil
 		case <-tick.C:
+			if limit > 0 && time.Since(start) > limit {
+				resp.Body.Close()
+				<-done
+				printf("\r\033[K")
+				return errTooSlow
+			}
 			cur := pw.n
 			speed := cur - prev
 			if speed > 0 {
@@ -378,7 +390,7 @@ func installSingBox() bool {
 	base := "https://github.com/" + singboxRepo + "/releases/download/" + tag + "/"
 
 	step(2, 4, "下载 sing-box")
-	if downloadFile(base+file, filepath.Join(dl, file), "下载 sing-box") != nil {
+	if downloadGitHub(base+file, filepath.Join(dl, file), "下载 sing-box") != nil {
 		errf("sing-box 下载失败，请检查网络连接后重试。")
 		pause()
 		return false
@@ -387,7 +399,7 @@ func installSingBox() bool {
 	step(3, 4, "校验与解压")
 	sumFile := filepath.Join(dl, "sha256sum.txt")
 	if err := downloadOnce(base+"sha256sum.txt", sumFile, "下载校验文件"); err != nil {
-		errf("校验文件下载失败，已取消安装，请稍后重试。")
+		errf(checksumFailMsg)
 		techDetail("%v", err)
 		pause()
 		return false

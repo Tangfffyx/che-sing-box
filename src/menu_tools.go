@@ -34,6 +34,7 @@ func toolsMenu() {
 		menuItem("2", cC, toggle)
 		menuItem("3", cC, "查看实时运行日志")
 		menuItem("4", cC, "运行诊断与反馈摘要")
+		menuItem("5", cC, "下载加速")
 		menuBack("返回")
 		printf("\n")
 		switch prompt("请选择操作（回车返回）: ") {
@@ -52,6 +53,8 @@ func toolsMenu() {
 			viewLog()
 		case "4":
 			diagnostics()
+		case "5":
+			mirrorMenu()
 		case "", "0", "q", "Q":
 			return
 		default:
@@ -206,6 +209,11 @@ func diagnostics() {
 		warp = fmt.Sprintf("%d 条网站规则", len(s.Rules)-relayRuleCount(s))
 	}
 	kv("扩展功能", "WARP="+warp+" | Telegram="+tgPlainStatus(s))
+	mirror := "直连"
+	if s.Server.Mirror != "" {
+		mirror = "已设置"
+	}
+	kv("下载加速", mirror)
 	printf("\n")
 	pause()
 }

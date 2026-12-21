@@ -84,6 +84,7 @@ type Server struct {
 	LatestChe     string `json:"latest_che,omitempty"`      // 后台每天查到的脚本（che）最新版本
 	CheckedAt     int64  `json:"checked_at,omitempty"`      // 上次查新版本的时间
 	RulesAt       int64  `json:"rules_at,omitempty"`        // 上次检查网站名单更新的时间
+	Mirror        string `json:"mirror,omitempty"`          // 下载加速地址（加在 GitHub 地址前面），空为直连
 	NTP           bool   `json:"ntp,omitempty"`             // 本机时间不准：让 sing-box 开启对时
 	TimeAt        int64  `json:"time_at,omitempty"`         // 上次检查本机时间的时间
 	SyncedAt      int64  `json:"synced_at,omitempty"`       // 后台上次结算流量、执行规则的时间
@@ -211,6 +212,7 @@ func newUser(name string) User {
 func newState() *State {
 	s := &State{Version: stateVersion, Users: []User{newUser(adminName)}}
 	s.Server.APIPort = pickAPIPort()
+	s.Server.Mirror = envMirror // 一键安装时填的加速地址
 	return s
 }
 

@@ -111,7 +111,8 @@ var errRuleNotFound = errors.New("规则库里没有这个名单")
 // fetchRule 下载网站名单；本机已有且 GitHub 上没变（版本号相同）时不下载。返回是否有更新。
 func fetchRule(file string) (bool, error) {
 	path := rulePath(file)
-	req, _ := http.NewRequest("GET", ruleBaseURL+strings.ReplaceAll(file, "!", "%21")+".srs", nil)
+	// 网站名单没有校验值，走加速地址（若设置）：最坏只是某些网站走错出口，sing-box 也只认格式正确的名单
+	req, _ := http.NewRequest("GET", viaMirror(currentMirror(), ruleBaseURL+strings.ReplaceAll(file, "!", "%21")+".srs"), nil)
 	if fileExists(path) {
 		if tag, err := os.ReadFile(path + ".etag"); err == nil && len(tag) > 0 {
 			req.Header.Set("If-None-Match", strings.TrimSpace(string(tag)))
