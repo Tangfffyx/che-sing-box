@@ -49,7 +49,7 @@ func TestDeriveFormats(t *testing.T) {
 			t.Errorf("账号名 %s", c.Name)
 		}
 		switch p.Name {
-		case "vless-reality":
+		case "vless-reality", "vless-ws":
 			if !uuidRe.MatchString(c.UUID) {
 				t.Errorf("%s UUID 格式 %s", p.Name, c.UUID)
 			}

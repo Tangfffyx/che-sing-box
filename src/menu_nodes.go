@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
+	"net/netip"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -52,6 +54,10 @@ func nodeMenu() {
 		printf("\n")
 		menuItem("1", cC, "安装节点")
 		menuItem("2", cR, "卸载节点")
+		hasWS := len(cdnNodes(s)) > 0
+		if hasWS {
+			menuItem("3", cC, "修改优选地址")
+		}
 		menuBack("返回")
 		printf("\n")
 		switch prompt("请选择操作（回车返回）: ") {
@@ -59,6 +65,12 @@ func nodeMenu() {
 			installNodesMenu()
 		case "2":
 			removeNodesMenu()
+		case "3":
+			if hasWS {
+				cdnMenu()
+			} else {
+				flashWarn("无效输入")
+			}
 		case "", "0", "q", "Q":
 			return
 		default:
@@ -125,12 +137,16 @@ func portNote(s *State, proto string, port int) string {
 	return ""
 }
 
-// autoPickPort 先按顺位挑常用端口，都占满了才用 10000～50000 的随机端口
+// autoPickPort 先按顺位挑常用端口，都占满了才用 10000～50000 的随机端口。
+// 经 Cloudflare 的协议只能用它支持的那几个端口，占满就返回 false。
 func autoPickPort(s *State, proto string) (int, bool) {
 	for _, port := range protoByName(proto).Ports {
 		if portFree(s, proto, port) {
 			return port, true
 		}
+	}
+	if protoByName(proto).CDN {
+		return 0, false
 	}
 	for i := 0; i < 40; i++ {
 		port := 10000 + rand.IntN(40000)
@@ -146,6 +162,10 @@ func customPort(s *State, proto string) (int, bool) {
 	p := protoByName(proto)
 	def, ok := autoPickPort(s, proto)
 	if !ok {
+		if p.CDN {
+			errf("%s", cdnPortsFull(p))
+			return 0, false
+		}
 		def = p.Ports[0]
 	}
 	msg := fmt.Sprintf("%s 端口（回车默认 %d）: ", p.Label, def)
@@ -160,7 +180,9 @@ func customPort(s *State, proto string) (int, bool) {
 			return 0, false
 		}
 		reason := ""
-		if id := portNodeOwner(s, proto, port); id != "" {
+		if p.CDN && !slices.Contains(p.Ports, port) {
+			reason = fmt.Sprintf("Cloudflare 不支持端口 %d，只能用 %s", port, joinPorts(p.Ports))
+		} else if id := portNodeOwner(s, proto, port); id != "" {
 			reason = fmt.Sprintf("端口 %d 已被 %s 占用", port, id)
 		} else if o := systemPortOwner(proto, port); o != "" {
 			reason = fmt.Sprintf("端口 %d 正被系统进程 %s 占用", port, o)
@@ -175,6 +197,64 @@ func customPort(s *State, proto string) (int, bool) {
 		} else {
 			warn("%s，请手动输入其他空闲端口（输入 0 返回）。", reason)
 		}
+	}
+}
+
+func joinPorts(ports []int) string {
+	var s []string
+	for _, p := range ports {
+		s = append(s, strconv.Itoa(p))
+	}
+	return strings.Join(s, "、")
+}
+
+func cdnPortsFull(p *Proto) string {
+	return fmt.Sprintf("Cloudflare 支持的端口（%s）都已被占用，请先腾出一个。", joinPorts(p.Ports))
+}
+
+// ---------- vless-ws 的域名和优选地址 ----------
+
+var (
+	domainRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
+	wsPathRe = regexp.MustCompile(`^/[A-Za-z0-9._~/-]*$`)
+)
+
+// cleanHost 去掉粘贴时带上的 https://、结尾的斜杠和 IPv6 的方括号
+func cleanHost(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	v = strings.TrimPrefix(strings.TrimPrefix(v, "https://"), "http://")
+	v = strings.TrimRight(v, "/.")
+	if strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]") {
+		v = v[1 : len(v)-1]
+	}
+	return v
+}
+
+func normalizeDomain(v string) (string, bool) {
+	v = cleanHost(v)
+	return v, len(v) <= 253 && domainRe.MatchString(v)
+}
+
+// normalizeCDN 优选地址：IP 或域名，不带端口
+func normalizeCDN(v string) (string, bool) {
+	v = cleanHost(v)
+	if a, err := netip.ParseAddr(v); err == nil && a.Zone() == "" {
+		return a.String(), true
+	}
+	return normalizeDomain(v)
+}
+
+// askCDN 填优选地址；直接回车返回空
+func askCDN(msg string) string {
+	for {
+		v := prompt(msg)
+		if v == "" {
+			return ""
+		}
+		if a, ok := normalizeCDN(v); ok {
+			return a
+		}
+		warn("格式不对，请只填 IP 或域名，不带端口。")
 	}
 }
 
@@ -203,6 +283,10 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			return ok
 		}
 		if n.Port, ok = autoPickPort(work, proto); !ok {
+			if p.CDN {
+				errf("%s", cdnPortsFull(p))
+				return false
+			}
 			errf("未能自动找到空闲端口，请稍后重试或改用自定义参数手动指定端口。")
 			return false
 		}
@@ -348,6 +432,41 @@ func buildNode(work *State, proto string, custom bool) (Node, bool) {
 			warn("自动测速失败，请稍后重试或手动输入域名。")
 			return n, false
 		}
+	case "vless-ws":
+		if !pickPort() {
+			return n, false
+		}
+		for {
+			v := prompt("Cloudflare 域名（如 ws.example.com，回车返回）: ")
+			if v == "" {
+				return n, false
+			}
+			if n.SNI, ok = normalizeDomain(v); ok {
+				break
+			}
+			warn("域名格式不对，示例：ws.example.com")
+		}
+		n.CDN = askCDN("优选地址（IP 或域名，回车跳过）: ")
+		n.Path = "/" + bytesToAlnum(randBytes(12))
+		if !custom {
+			say("极速配置 VLESS WS：端口 %d，路径 %s", n.Port, n.Path)
+			break
+		}
+		for {
+			v := prompt(fmt.Sprintf("路径（回车默认 %s）: ", n.Path))
+			if v == "" {
+				break
+			}
+			if !strings.HasPrefix(v, "/") {
+				v = "/" + v
+			}
+			if wsPathRe.MatchString(v) {
+				n.Path = v
+				break
+			}
+			warn("路径只能包含字母、数字和 - _ . ~ /")
+		}
+		param("路径", n.Path)
 	case "shadowsocks":
 		checkTime("Shadowsocks 2022")
 		if !pickPort() {
@@ -518,6 +637,105 @@ func syncHops(s *State, changed []Node) {
 		if n.HopStart > 0 {
 			okf("端口跳跃已启用：UDP %d-%d -> %d（%s）。", n.HopStart, n.HopEnd, n.Port, n.ID)
 		}
+	}
+}
+
+// ---------- 修改优选地址 ----------
+
+func cdnNodes(s *State) []Node {
+	var list []Node
+	for _, n := range s.Nodes {
+		if protoByName(n.Proto).CDN {
+			list = append(list, n)
+		}
+	}
+	return list
+}
+
+// setCDN 只改导出用的地址，sing-box 配置不变，不重载
+func setCDN(id, addr string) error {
+	return updateState(func(s *State) error {
+		n := s.Node(id)
+		if n == nil {
+			return fmt.Errorf("节点 %s 已不存在", id)
+		}
+		n.CDN = addr
+		return nil
+	})
+}
+
+func cdnMenu() {
+	pick := ""
+	for {
+		clearScreen()
+		s, err := loadState()
+		if err != nil {
+			errf("%v", err)
+			pause()
+			return
+		}
+		title("修改优选地址", 46)
+		nodes := cdnNodes(s)
+		if len(nodes) == 0 {
+			return
+		}
+		if len(nodes) == 1 {
+			pick = nodes[0].ID
+		}
+		n := s.Node(pick)
+		if n == nil {
+			for i, m := range nodes {
+				printf("  %s%d.%s %s%s\n", cC, i+1, cNC, pad(cTxt+m.ID+cNC, 12), cD+m.exportHost("")+cNC)
+			}
+			printf("\n")
+			v := prompt("请选择节点编号（回车返回）: ")
+			if v == "" || v == "0" {
+				return
+			}
+			i, err := strconv.Atoi(v)
+			if err != nil || i < 1 || i > len(nodes) {
+				flashWarn("无效输入：%s", v)
+				continue
+			}
+			pick = nodes[i-1].ID
+			continue
+		}
+		kv("节点", cC+n.ID+cNC)
+		kv("域名", cC+n.SNI+cNC)
+		if n.CDN == "" {
+			kv("优选地址", cD+"未设置（直接连接域名）"+cNC)
+		} else {
+			kv("优选地址", cC+n.CDN+cNC)
+		}
+		printf("\n")
+		menuItem("1", cC, "修改优选地址")
+		if n.CDN != "" {
+			menuItem("2", cR, "清除（改回连接域名）")
+		}
+		menuBack("返回")
+		printf("\n")
+		addr := ""
+		switch v := prompt("请选择操作（回车返回）: "); {
+		case v == "1":
+			if addr = askCDN("新的优选地址（IP 或域名，回车返回）: "); addr == "" {
+				continue
+			}
+		case v == "2" && n.CDN != "":
+		case v == "" || v == "0" || v == "q" || v == "Q":
+			if len(nodes) == 1 {
+				return
+			}
+			pick = ""
+			continue
+		default:
+			flashWarn("无效输入")
+			continue
+		}
+		if err := setCDN(n.ID, addr); err != nil {
+			commitFailed(err)
+			continue
+		}
+		flashOK("已保存，请到「导出配置」重新导入该节点。")
 	}
 }
 

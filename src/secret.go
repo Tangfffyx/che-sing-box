@@ -47,7 +47,7 @@ func bytesToAlnum(b []byte) string {
 type Cred struct {
 	Name     string // sing-box 里的账号名：管理员就是节点 id，其他用户为 用户名@节点id（中文落地标识已换成字母数字）
 	Display  string // 客户端里显示的节点名，可含中文
-	UUID     string // vless-reality、tuic
+	UUID     string // vless-reality、vless-ws、tuic
 	Password string // anytls、trojan、hysteria2、tuic、mieru、socks；shadowsocks 为 base64 16 字节
 }
 
@@ -81,7 +81,7 @@ func credForID(u *User, n *Node, id string) Cred {
 	raw := deriveRaw(u.Key, id, n.Salt)
 	c := Cred{Name: accountName(u.Name, asciiNodeID(id)), Display: accountName(u.Name, id)}
 	switch n.Proto {
-	case "vless-reality":
+	case "vless-reality", "vless-ws":
 		c.UUID = bytesToUUID(raw[:16])
 	case "tuic":
 		c.UUID = bytesToUUID(raw[:16])

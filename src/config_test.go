@@ -1,6 +1,6 @@
 package main
 
-// 配置生成：8 个协议的各种组合生成的配置都必须通过 sing-box check。
+// 配置生成：9 个协议的各种组合生成的配置都必须通过 sing-box check。
 // 需要环境变量 CHE_TEST_SINGBOX 指向带 mieru 的 sing-box（CI 会自动下载）；没有时跳过。
 
 import (
@@ -26,6 +26,7 @@ func testState(t *testing.T) *State {
 		{ID: "ss-8880", Proto: "shadowsocks", Port: 8880, Salt: "e", SSKey: "MDEyMzQ1Njc4OWFiY2RlZg=="},
 		{ID: "tuic-2083", Proto: "tuic", Port: 2083, SNI: "www.bing.com", Salt: "f"},
 		{ID: "trojan-2053", Proto: "trojan", Port: 2053, SNI: "www.bing.com", Salt: "g"},
+		{ID: "ws-2087", Proto: "vless-ws", Port: 2087, SNI: "ws.example.com", Path: "/abc123", CDN: "104.16.1.1", Salt: "i"},
 		{ID: "socks-1080", Proto: "socks", Port: 1080, Salt: "h"},
 	}
 	if err := ensureCerts(s); err != nil {
@@ -129,6 +130,12 @@ func TestConfigRedLines(t *testing.T) {
 			}
 		case "vless":
 			u := in["users"].([]any)[0].(map[string]any)
+			if tr, ok := in["transport"].(map[string]any); ok { // vless-ws
+				if _, has := u["flow"]; has || tr["type"] != "ws" || tr["path"] != "/abc123" || tls["enabled"] != true {
+					t.Errorf("vless-ws 入站不对：%v", in)
+				}
+				continue
+			}
 			if u["flow"] != "xtls-rprx-vision" {
 				t.Error("reality 应使用 vision 流控")
 			}
@@ -230,7 +237,7 @@ func TestTrimLog(t *testing.T) {
 func TestDefaultPorts(t *testing.T) {
 	cheDir = t.TempDir()
 	s := newState()
-	want := map[string]int{"anytls": 443, "hysteria2": 443, "vless-reality": 443, "tuic": 443, "trojan": 443, "mieru": 8080, "shadowsocks": 8880, "socks": 1080}
+	want := map[string]int{"anytls": 443, "hysteria2": 443, "vless-reality": 443, "tuic": 443, "trojan": 443, "vless-ws": 443, "mieru": 8080, "shadowsocks": 8880, "socks": 1080}
 	for _, p := range protos {
 		if p.Ports[0] != want[p.Name] {
 			t.Errorf("%s 首选端口 %d，应为 %d", p.Name, p.Ports[0], want[p.Name])
@@ -305,7 +312,7 @@ func TestConfigUsers(t *testing.T) {
 		t.Errorf("mieru 账号：%s", got)
 	}
 	api := cfg["experimental"].(map[string]any)["v2ray_api"].(map[string]any)
-	if !strings.HasPrefix(api["listen"].(string), "127.0.0.1:") || len(api["stats"].(map[string]any)["users"].([]string)) != 22 {
+	if !strings.HasPrefix(api["listen"].(string), "127.0.0.1:") || len(api["stats"].(map[string]any)["users"].([]string)) != 24 {
 		t.Errorf("统计接口配置不对：%v", api)
 	}
 	checkState(t, s)

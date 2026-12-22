@@ -97,7 +97,9 @@ type Node struct {
 	Proto          string `json:"proto"`            // 协议名，如 anytls
 	Port           int    `json:"port"`             // 监听端口
 	Salt           string `json:"salt"`             // 节点暗码：每次安装随机生成，重装即换新
-	SNI            string `json:"sni,omitempty"`    // 伪装域名（TLS 类、Reality）
+	SNI            string `json:"sni,omitempty"`    // 伪装域名（TLS 类、Reality）；vless-ws 为托管在 Cloudflare 的域名
+	Path           string `json:"path,omitempty"`   // vless-ws 的 WebSocket 路径
+	CDN            string `json:"cdn,omitempty"`    // vless-ws 的优选地址（IP 或域名），只影响导出；空为直接用域名
 	SSKey          string `json:"ss_key,omitempty"` // SS2022 服务器密钥（base64 16 字节）
 	RealityPrivate string `json:"reality_private,omitempty"`
 	RealityPublic  string `json:"reality_public,omitempty"`

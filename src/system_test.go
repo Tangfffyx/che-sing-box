@@ -27,13 +27,13 @@ func TestSystemInstall(t *testing.T) {
 		}
 	})
 
-	// 安装 sing-box，再用极速配置装 8 个协议
+	// 安装 sing-box，再用极速配置装 9 个协议
 	buf := feed("\n")
 	if !installSingBox() {
 		t.Fatalf("安装失败：\n%s", buf.String())
 	}
 	t.Log(ansiRegex.ReplaceAllString(buf.String(), ""))
-	buf = feed("1+2+3+4+5+6+7+8\n\n")
+	buf = feed("1+2+3+4+5+6+7+8+9\n\nws.example.com\n\n")
 	installNodesMenu()
 	t.Log(ansiRegex.ReplaceAllString(buf.String(), ""))
 	if !svcActive(svcSB) || !svcActive(svcChe) {
@@ -53,8 +53,8 @@ func TestSystemInstall(t *testing.T) {
 		t.Errorf("网络优化没有写进系统配置：%s", b)
 	}
 	s, _ := loadState()
-	if len(s.Nodes) != 8 {
-		t.Fatalf("应有 8 个节点，实际 %d", len(s.Nodes))
+	if len(s.Nodes) != 9 {
+		t.Fatalf("应有 9 个节点，实际 %d", len(s.Nodes))
 	}
 	time.Sleep(time.Second)
 	for _, n := range s.Nodes {

@@ -19,7 +19,7 @@ wget -qO- https://github.com/Tangfffyx/che-sing-box/releases/latest/download/che
 - **分配节点**：可用全部节点，或只开放指定节点
 - **修正流量**：手动增减已用流量
 
-## 一键安装 8 种常用协议
+## 一键安装 9 种常用协议
 
 | 协议 | 特点 |
 |---|---|
@@ -30,9 +30,18 @@ wget -qO- https://github.com/Tangfffyx/che-sing-box/releases/latest/download/che
 | Shadowsocks 2022 | 简单高速 |
 | TUIC | QUIC 低延迟 |
 | Trojan | 经典 TLS，兼容性好 |
+| VLESS WS | 经 Cloudflare 连接，可填优选 IP，需要域名 |
 | SOCKS5 | 供中转对接，推荐在落地机安装 |
 
 极速配置回车即装，端口、域名自动选好；导出通用链接、Clash、Quantumult X 三种格式和二维码。
+
+### VLESS WS + 优选 IP
+
+1. 准备一个托管在 Cloudflare 的域名，安装 VLESS WS 节点时填入，如 `ws.example.com`。优选地址可填 IP 或域名，也可以留空，之后在「节点管理 → 修改优选地址」里改。
+2. 在 Cloudflare 后台添加 DNS 记录，把这个域名指向本机 IP，并点亮小云朵。
+3. SSL/TLS 加密模式设为「完全」。该设置对整个域名生效，建议用闲置域名。
+
+想以后换优选 IP 时不用重新导入节点，可以另加一条灰色云朵的记录（如 `cf.example.com`）指向优选 IP，再把它填成优选地址。
 
 ## 其他功能
 

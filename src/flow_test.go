@@ -26,12 +26,12 @@ func TestNodeFlow(t *testing.T) {
 	cheDir = t.TempDir()
 	defer func() { out = os.Stdout }()
 
-	// 极速配置一次装 8 个协议
-	buf := feed("1+2+3+4+5+6+7+8\n\n\n\n")
+	// 极速配置一次装 9 个协议
+	buf := feed("1+2+3+4+5+6+7+8+9\n\nws.example.com\n\n\n\n")
 	installNodesMenu()
 	s, _ := loadState()
-	if len(s.Nodes) != 8 {
-		t.Fatalf("应装 8 个节点，实际 %d\n%s", len(s.Nodes), buf.String())
+	if len(s.Nodes) != 9 {
+		t.Fatalf("应装 9 个节点，实际 %d\n%s", len(s.Nodes), buf.String())
 	}
 	if err := checkConfig(bin, pathConfig()); err != nil {
 		t.Fatal(err)
@@ -48,16 +48,16 @@ func TestNodeFlow(t *testing.T) {
 	feed("1\nc\n\n\n\n\n")
 	installNodesMenu()
 	s, _ = loadState()
-	if len(s.Nodes) != 9 {
-		t.Fatalf("应有 9 个节点，实际 %d", len(s.Nodes))
+	if len(s.Nodes) != 10 {
+		t.Fatalf("应有 10 个节点，实际 %d", len(s.Nodes))
 	}
 
 	// 卸载两个节点
 	feed("1+2\n\n")
 	removeNodesMenu()
 	s, _ = loadState()
-	if len(s.Nodes) != 7 {
-		t.Fatalf("应剩 7 个节点，实际 %d", len(s.Nodes))
+	if len(s.Nodes) != 8 {
+		t.Fatalf("应剩 8 个节点，实际 %d", len(s.Nodes))
 	}
 	if err := checkConfig(bin, pathConfig()); err != nil {
 		t.Fatal(err)

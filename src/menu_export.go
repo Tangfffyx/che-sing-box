@@ -184,6 +184,17 @@ func exportUser(name string, locked bool) {
 	}
 }
 
+// cdnSteps vless-ws 装完后还要在 Cloudflare 后台做的两步，漏了就连不上
+func cdnSteps(n *Node, ip string) string {
+	rec := "A"
+	if strings.Contains(ip, ":") {
+		rec = "AAAA"
+	}
+	return "\n  " + cY + "!" + cNC + " " + n.ID + " 还需在 Cloudflare 后台完成两步：\n" +
+		"    1. DNS 添加 " + rec + " 记录：" + cC + n.SNI + cNC + " → " + cC + ip + cNC + "，点亮小云朵\n" +
+		"    2. SSL/TLS 加密模式设为「完全」\n"
+}
+
 // showAfterInstall 装完节点后显示本次新装节点的链接（默认不刷二维码，按 m 进入二维码页）
 func showAfterInstall(ids []string) {
 	s, err := loadState()
@@ -208,6 +219,11 @@ func showAfterInstall(ids []string) {
 		sb.WriteString(b)
 		if q != nil {
 			items = append(items, *q)
+		}
+	}
+	for _, id := range ids {
+		if n := s.Node(id); n != nil && protoByName(n.Proto).CDN {
+			sb.WriteString(cdnSteps(n, ip))
 		}
 	}
 	linkLoop(sb.String(), items, "节点配置", true)

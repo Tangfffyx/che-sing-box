@@ -1,8 +1,8 @@
 package main
 
-// 8 个协议的定义：入站怎么生成、3 种导出格式怎么生成。每个协议只在这里写一处。
+// 9 个协议的定义：入站怎么生成、3 种导出格式怎么生成。每个协议只在这里写一处。
 // 参数和导出格式以旧脚本 sb.sh v8.0.5 为基础（产品红线见需求书第四、五节）；
-// 之后的改动：TCP 协议开启 TCP Fast Open（2026-12-18）。
+// 之后的改动：TCP 协议开启 TCP Fast Open（2026-12-18）；增加 vless-ws（2026-12-22，经 Cloudflare 优选 IP 使用）。
 
 import (
 	"encoding/base64"
@@ -20,23 +20,26 @@ type Proto struct {
 	Layers []string // 占用的传输层
 	Ports  []int    // 默认端口顺位
 	TLS    bool     // 是否用自签证书
+	CDN    bool     // 经 Cloudflare 连接：只能用 Ports 里的端口，不能换成随机端口
 }
 
 var (
+	// 这 6 个端口 Cloudflare 都支持（HTTPS），vless-ws 只能用它们
 	tlsPorts   = []int{443, 8443, 2053, 2083, 2087, 2096}
 	mieruPorts = []int{8080, 8880, 2052, 2082, 2086, 2095}
 	ssPorts    = []int{8880, 8080, 2052, 2082, 2086, 2095}
 )
 
 var protos = []Proto{
-	{"anytls", "anytls", "AnyTLS", "推荐，轻量抗特征", []string{"tcp"}, tlsPorts, true},
-	{"hysteria2", "hy2", "Hysteria2", "推荐，UDP 加速 / 抗丢包", []string{"udp"}, tlsPorts, true},
-	{"vless-reality", "reality", "Reality", "免域名 TCP", []string{"tcp"}, tlsPorts, false},
-	{"mieru", "mieru", "mieru", "免证书，抗主动探测", []string{"tcp"}, mieruPorts, false},
-	{"shadowsocks", "ss", "Shadowsocks", "SS2022，简单高速", []string{"tcp", "udp"}, ssPorts, false},
-	{"tuic", "tuic", "TUIC", "QUIC 低延迟 UDP", []string{"udp"}, tlsPorts, true},
-	{"trojan", "trojan", "Trojan", "经典 TLS，兼容性好", []string{"tcp"}, tlsPorts, true},
-	{"socks", "socks", "SOCKS", "仅推荐落地机安装，供中转对接", []string{"tcp"}, []int{1080, 8080, 8880, 2052, 2082, 2086, 2095}, false},
+	{"anytls", "anytls", "AnyTLS", "推荐，轻量抗特征", []string{"tcp"}, tlsPorts, true, false},
+	{"hysteria2", "hy2", "Hysteria2", "推荐，UDP 加速 / 抗丢包", []string{"udp"}, tlsPorts, true, false},
+	{"vless-reality", "reality", "Reality", "免域名 TCP", []string{"tcp"}, tlsPorts, false, false},
+	{"mieru", "mieru", "mieru", "免证书，抗主动探测", []string{"tcp"}, mieruPorts, false, false},
+	{"shadowsocks", "ss", "Shadowsocks", "SS2022，简单高速", []string{"tcp", "udp"}, ssPorts, false, false},
+	{"tuic", "tuic", "TUIC", "QUIC 低延迟 UDP", []string{"udp"}, tlsPorts, true, false},
+	{"trojan", "trojan", "Trojan", "经典 TLS，兼容性好", []string{"tcp"}, tlsPorts, true, false},
+	{"vless-ws", "ws", "VLESS WS", "配合 Cloudflare 优选 IP", []string{"tcp"}, tlsPorts, true, true},
+	{"socks", "socks", "SOCKS", "仅推荐落地机安装，供中转对接", []string{"tcp"}, []int{1080, 8080, 8880, 2052, 2082, 2086, 2095}, false, false},
 }
 
 const ssMethod = "2022-blake3-aes-128-gcm"
@@ -90,6 +93,8 @@ func buildInbound(n *Node, creds []Cred) map[string]any {
 		switch n.Proto {
 		case "vless-reality":
 			list = append(list, map[string]any{"name": c.Name, "uuid": c.UUID, "flow": "xtls-rprx-vision"})
+		case "vless-ws":
+			list = append(list, map[string]any{"name": c.Name, "uuid": c.UUID})
 		case "tuic":
 			list = append(list, map[string]any{"name": c.Name, "uuid": c.UUID, "password": c.Password})
 		case "socks":
@@ -146,6 +151,11 @@ func buildInbound(n *Node, creds []Cred) map[string]any {
 				"short_id":    sid,
 			},
 		}
+	case "vless-ws":
+		// Cloudflare 用自签证书回源（加密模式「完全」）；vision 流控不能走 WebSocket，不写 flow
+		in["type"] = "vless"
+		in["tls"] = selfTLS(false)
+		in["transport"] = map[string]any{"type": "ws", "path": n.Path}
 	case "shadowsocks":
 		in["type"] = "shadowsocks"
 		in["method"] = ssMethod
@@ -191,6 +201,7 @@ func hostForURI(ip string) string {
 }
 
 func buildExport(n *Node, c Cred, ip string) Export {
+	ip = n.exportHost(ip)
 	host := hostForURI(ip)
 	name := c.Display // 客户端里显示的节点名（可含中文）；mieru、SOCKS 发送的用户名用 c.Name
 	if name == "" {
@@ -207,6 +218,14 @@ func buildExport(n *Node, c Cred, ip string) Export {
 			name, ip, p, c.UUID, flow, n.SNI, n.RealityPublic, n.ShortID)
 		e.QX = fmt.Sprintf("vless=%s:%d, method=none, password=%s, obfs=over-tls, obfs-host=%s, reality-base64-pubkey=%s, reality-hex-shortid=%s, vless-flow=%s, fast-open=true, udp-relay=true, tag=%s",
 			host, p, c.UUID, n.SNI, n.RealityPublic, n.ShortID, flow, name)
+	case "vless-ws":
+		// 客户端看到的是 Cloudflare 的正规证书，正常校验，不跳过
+		e.Link = fmt.Sprintf("vless://%s@%s:%d?encryption=none&security=tls&sni=%s&fp=chrome&type=ws&host=%s&path=%s#%s",
+			c.UUID, host, p, uriEncode(n.SNI), uriEncode(n.SNI), uriEncode(n.Path), uriEncode(name))
+		e.Clash = fmt.Sprintf(`- {name: "%s", type: vless, server: "%s", port: %d, uuid: "%s", network: ws, udp: true, tls: true, servername: "%s", client-fingerprint: chrome, ws-opts: {path: "%s", headers: {Host: "%s"}}}`,
+			name, ip, p, c.UUID, n.SNI, n.Path, n.SNI)
+		e.QX = fmt.Sprintf("vless=%s:%d, method=none, password=%s, obfs=wss, obfs-host=%s, obfs-uri=%s, tls-verification=true, fast-open=true, udp-relay=true, tag=%s",
+			host, p, c.UUID, n.SNI, n.Path, name)
 	case "anytls":
 		// 密码不做 URL 编码：AnyTLS 客户端不会解码 userinfo；密码只含字母数字
 		e.Link = fmt.Sprintf("anytls://%s@%s:%d?sni=%s&fp=chrome&insecure=1#%s", c.Password, host, p, uriEncode(n.SNI), uriEncode(name))
@@ -275,4 +294,15 @@ func buildExport(n *Node, c Cred, ip string) Export {
 		e.Clash = strings.TrimSuffix(e.Clash, "}") + ", tfo: true}"
 	}
 	return e
+}
+
+// exportHost 导出里的连接地址：vless-ws 连优选地址（没填就连域名），其他协议连本机公网 IP
+func (n *Node) exportHost(ip string) string {
+	switch {
+	case !protoByName(n.Proto).CDN:
+		return ip
+	case n.CDN != "":
+		return n.CDN
+	}
+	return n.SNI
 }
